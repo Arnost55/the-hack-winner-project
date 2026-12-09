@@ -22,7 +22,7 @@
   ],
   "type": "module",
   "bin": {
-    "hackkit": "./dist/cli/index.js"
+    "hackkit-cli": "dist/cli/index.js"
   },
   "main": "dist/index.js",
   "files": [

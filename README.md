@@ -1,8 +1,8 @@
 # hackkit
 
 > **Package name:** `hackkit-cli` on npm (the bare name `hackkit` was already
-> taken by another maintainer). The CLI binary is `hackkit` — run it with
-> `npx hackkit-cli` or install it and call `hackkit`.
+> taken by another maintainer). Run it with `npx hackkit-cli`, or install it
+> and call `hackkit-cli`.
 
 hackkit is a small installer + catalog for AI coding agents. It installs
 **skills** (reusable instruction bundles, `SKILL.md` + files) and registers
@@ -164,8 +164,8 @@ transport (HTTP+SSE is deprecated):
 - Most catalog entries have `licenseVerified: false` — see
   [docs/catalog.md](docs/catalog.md) appendix before redistributing anything.
 - The `stripe` catalog entry is roadmap-only and not installable.
-- The npm package is `hackkit-cli` and the binary is `hackkit` (the bare
-  name `hackkit` on npm belongs to another maintainer).
+- The npm package and binary are both `hackkit-cli` (the bare name
+  `hackkit` on npm belongs to another maintainer).
 
 ## License
 
