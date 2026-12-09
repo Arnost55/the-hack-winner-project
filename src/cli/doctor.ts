@@ -175,12 +175,44 @@ function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boole
       const re = new RegExp(`^\\s*\\[mcp_servers\\.${entryId.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\]`, 'm');
       return re.test(raw);
     }
-    // Generic fallback: any editable config file containing the entry name.
+    if (agentId === 'opencode') {
+      // OpenCode uses mcp.servers (V2), not mcpServers. JSON.parse also
+      // refuses JSONC-with-comments files, matching the adapter's behavior.
+      const adapter = getAdapter(agentId)!;
+      const path = adapter.mcpConfigPath(ctx);
+      if (path === null) return false;
+      const raw = text(path);
+      if (raw === null) return false;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!isPlainObject(parsed)) return false;
+      const mcpSection = parsed['mcp'];
+      const servers = isPlainObject(mcpSection) ? mcpSection['servers'] : undefined;
+      return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
+    }
+    if (agentId === 't3code') {
+      // T3 Code MCP is user-scope-only (~/.t3/userdata/settings.json).
+      if (ctx.scope !== 'user') return false;
+      const adapter = getAdapter(agentId)!;
+      const path = adapter.mcpConfigPath(ctx);
+      if (path === null) return false;
+      const raw = text(path);
+      if (raw === null) return false;
+      const parsed = JSON.parse(raw) as unknown;
+      const servers = isPlainObject(parsed) ? parsed['mcpServers'] : undefined;
+      return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
+    }
+    // Generic fallback for JSON-file agents whose config carries a top-level
+    // mcpServers map (gemini, cursor, copilot): parse structurally rather
+    // than substring-matching, so an unrelated mention of the id (e.g. in a
+    // description string) cannot false-positive L1.
     const adapter = getAdapter(agentId);
     const path = adapter?.mcpConfigPath(ctx) ?? null;
     if (path === null) return false;
     const raw = text(path);
-    return raw !== null && raw.includes(entryId);
+    if (raw === null) return false;
+    const parsed = JSON.parse(raw) as unknown;
+    const servers = isPlainObject(parsed) ? parsed['mcpServers'] : undefined;
+    return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
   } catch {
     return false;
   }

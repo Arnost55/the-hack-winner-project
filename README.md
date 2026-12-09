@@ -7,7 +7,8 @@
 hackkit is a small installer + catalog for AI coding agents. It installs
 **skills** (reusable instruction bundles, `SKILL.md` + files) and registers
 **MCP servers** into the config locations each agent actually reads, for
-Claude Code and Codex today. It records what it did in shareable per-project
+Claude Code, Codex, OpenCode, Gemini CLI, Cursor, GitHub Copilot, Command
+Code, and T3 Code (MCP-only) today. It records what it did in shareable per-project
 files (`hackkit.json` / `hackkit.lock.json`) so a setup can be reproduced on
 another machine, and machine-local state (`~/.hackkit/state.json`) so it can
 tell what is drifted, modified, or safe to remove.
@@ -21,8 +22,10 @@ tell what is drifted, modified, or safe to remove.
   your code, complete OAuth for you, or guarantee anything works in your
   environment — a correctly placed config file is not a working integration
   (see [doctor honesty](#doctor-what-the-levels-mean)).
-- **Verified adapters:** Claude Code and Codex. **Roadmap-researched** (docs
-  read, no adapter yet): OpenCode, Gemini CLI, Cursor, Copilot. Everything
+- **Verified adapters:** Claude Code, Codex, OpenCode, Gemini CLI, Cursor,
+  GitHub Copilot, Command Code, and T3 Code (MCP-only). **Roadmap-researched**
+  (docs read, no adapter yet): Antigravity CLI, DeepSeek Harness (`dsh`),
+  Cursor Terminal UI. Everything
   else is unverified. See [docs/compatibility.md](docs/compatibility.md).
 
 ## Quickstart
@@ -138,7 +141,13 @@ to the catalog follow [docs/catalog.md](docs/catalog.md); security model in
 |---|---|
 | Claude Code | ✅ verified adapter (skills + MCP, user & project scope) |
 | Codex | ✅ verified adapter (skills + MCP, user & project scope) |
-| OpenCode, Gemini CLI, Cursor, Copilot (VS Code / CLI) | 🔶 roadmap-researched — docs read, no adapter yet |
+| OpenCode | ✅ verified adapter (skills + MCP; commented JSONC configs are refused, not rewritten) |
+| Gemini CLI | ✅ verified adapter (consumer-sunset surface; enterprise/paid-API only — Antigravity is roadmap) |
+| Cursor | ✅ verified adapter (remote entries emit `{url}` only — remote `type` undocumented, live verification pending) |
+| GitHub Copilot | ✅ verified adapter (VS Code portable + CLI shared files; legacy `.vscode/mcp.json` excluded) |
+| Command Code | ✅ verified adapter (skills + MCP; `local` scope not targeted — slug undocumented) |
+| T3 Code | ✅ verified adapter (MCP-only, user scope; no skill surface) |
+| Antigravity CLI, DeepSeek Harness, Cursor Terminal UI | 🔶 roadmap-researched — docs read, no adapter yet |
 | Cline, Roo Code, Windsurf | ⚪ unverified — no adapter, no claims |
 
 Full matrix: [docs/compatibility.md](docs/compatibility.md). Verified against
@@ -152,7 +161,8 @@ transport (HTTP+SSE is deprecated):
 
 ## Limitations
 
-- Only Claude Code and Codex have adapters; roadmap agents are not installed
+- Only the eight verified adapters above install anything; roadmap agents
+  (Antigravity CLI, DeepSeek Harness, Cursor Terminal UI) are not installed
   into, and unverified agents get no writes at all.
 - JSON config merges re-serialize the file: **JSON comments/formatting are
   not preserved** (see security docs). Codex TOML is preserved surgically.
