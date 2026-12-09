@@ -1,6 +1,25 @@
 {
-  "name": "hackkit",
+  "name": "hackkit-cli",
   "version": "0.1.0",
+  "description": "Interactive installer for curated agent skills and MCP server configuration across coding agents",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Arnost55/the-hack-winner-project.git"
+  },
+  "homepage": "https://github.com/Arnost55/the-hack-winner-project#readme",
+  "bugs": {
+    "url": "https://github.com/Arnost55/the-hack-winner-project/issues"
+  },
+  "keywords": [
+    "mcp",
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "coding-agents",
+    "cli",
+    "installer"
+  ],
   "type": "module",
   "bin": {
     "hackkit": "./dist/cli/index.js"

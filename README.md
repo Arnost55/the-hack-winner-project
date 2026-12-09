@@ -1,9 +1,8 @@
 # hackkit
 
-> **Placeholder name.** `hackkit` is a working name only — availability of the
-> name on npm (or anywhere else) is **unverified** and must be checked before
-> any public release. If the name is taken, users running `npx hackkit` could
-> execute someone else's package. Do not publish under this name until checked.
+> **Package name:** `hackkit-cli` on npm (the bare name `hackkit` was already
+> taken by another maintainer). The CLI binary is `hackkit` — run it with
+> `npx hackkit-cli` or install it and call `hackkit`.
 
 hackkit is a small installer + catalog for AI coding agents. It installs
 **skills** (reusable instruction bundles, `SKILL.md` + files) and registers
@@ -29,7 +28,7 @@ tell what is drifted, modified, or safe to remove.
 ## Quickstart
 
 ```sh
-npx hackkit            # interactive init (name availability unverified — see above)
+npx hackkit-cli        # interactive init
 node dist/cli/index.js # same thing from a local build
 ```
 
@@ -165,7 +164,8 @@ transport (HTTP+SSE is deprecated):
 - Most catalog entries have `licenseVerified: false` — see
   [docs/catalog.md](docs/catalog.md) appendix before redistributing anything.
 - The `stripe` catalog entry is roadmap-only and not installable.
-- `hackkit` name availability on npm is unverified (see top of this file).
+- The npm package is `hackkit-cli` and the binary is `hackkit` (the bare
+  name `hackkit` on npm belongs to another maintainer).
 
 ## License
 
