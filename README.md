@@ -1,0 +1,173 @@
+# hackkit
+
+> **Placeholder name.** `hackkit` is a working name only — availability of the
+> name on npm (or anywhere else) is **unverified** and must be checked before
+> any public release. If the name is taken, users running `npx hackkit` could
+> execute someone else's package. Do not publish under this name until checked.
+
+hackkit is a small installer + catalog for AI coding agents. It installs
+**skills** (reusable instruction bundles, `SKILL.md` + files) and registers
+**MCP servers** into the config locations each agent actually reads, for
+Claude Code and Codex today. It records what it did in shareable per-project
+files (`hackkit.json` / `hackkit.lock.json`) so a setup can be reproduced on
+another machine, and machine-local state (`~/.hackkit/state.json`) so it can
+tell what is drifted, modified, or safe to remove.
+
+## What it is / is not
+
+- **Is:** a catalog-driven installer with plan/preview/confirm, backups,
+  atomic writes, and removal of only the entries it manages.
+- **Is not:** an agent framework, a project starter/scaffolder, a prompt
+  library UI, or a replacement for the agents themselves. It does not run
+  your code, complete OAuth for you, or guarantee anything works in your
+  environment — a correctly placed config file is not a working integration
+  (see [doctor honesty](#doctor-what-the-levels-mean)).
+- **Verified adapters:** Claude Code and Codex. **Roadmap-researched** (docs
+  read, no adapter yet): OpenCode, Gemini CLI, Cursor, Copilot. Everything
+  else is unverified. See [docs/compatibility.md](docs/compatibility.md).
+
+## Quickstart
+
+```sh
+npx hackkit            # interactive init (name availability unverified — see above)
+node dist/cli/index.js # same thing from a local build
+```
+
+Interactive `init` asks for scope (project/user), agents, optional preset,
+skills and MCP servers, then shows a plan and asks before applying anything.
+
+**Before installing any skill, read it.** Skills are instructions an agent
+will follow and may direct it to run code/scripts. Review `SKILL.md` and any
+bundled scripts first — hackkit installs files; it does not vet their advice.
+
+## Commands
+
+Running with no subcommand defaults to `init`.
+
+| Command      | Purpose                                                        | Notable flags |
+|--------------|----------------------------------------------------------------|---------------|
+| `init` (default) | Interactive setup; writes `hackkit.json`/`hackkit.lock.json` | `--scope`, `--agents`, `--preset`, `--skills`, `--mcp`, `--dry-run`, `--yes` |
+| `add`        | Add skills/MCP servers to an existing setup                    | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
+| `list`       | Show catalog entries and what is installed/managed             | `--agents`, `--scope` |
+| `doctor`     | Report health levels L1–L6 for installed skills/MCP            | `--live`, `--agents`, `--scope` |
+| `update`     | Re-apply the manifest/lockfile (reproducible reinstall)        | `--scope`, `--dry-run`, `--yes` |
+| `remove`     | Remove hackkit-managed skills/MCP entries only                 | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
+
+Global flags: `--dry-run` (show the plan, change nothing), `--yes` (skip the
+confirmation prompt — still previews the plan), `--home <dir>` and
+`--project-root <dir>` (override roots; used heavily by tests), `--no-color`.
+`NO_COLOR` is honored: output is plain whenever `NO_COLOR` is set (any value)
+or `--no-color` is passed.
+
+**Exit codes:** `0` = success (including a completed `--dry-run` preview);
+non-zero (`1`) = failure — invalid arguments, a refused unsafe edit (e.g.
+unparseable existing config), a stale plan (files changed since planning),
+cancellation, or `doctor` finding failing checks.
+
+## Safety model
+
+- **Plan → preview → confirm.** Every change is a pure plan first; nothing is
+  written until you confirm (or pass `--yes`). `--dry-run` never touches disk.
+- **Backups.** Files hackkit overwrites are first copied to a timestamped
+  backup under `~/.hackkit/backups/`; backup paths are reported after apply.
+- **Atomic writes.** Content goes to a temp sibling file, then renames over
+  the target — readers never see a half-written config.
+- **Idempotent.** Re-running with the same intent is a no-op ("already up to
+  date") rather than a duplicate entry.
+- **Preserves unrelated config.** JSON merges are structural; Codex TOML
+  edits are surgical and marker-scoped (details and caveats in
+  [docs/security.md](docs/security.md)). Invalid existing configs are refused,
+  never overwritten.
+- **Pinned revisions.** Remote skills install from an exact 40-hex commit SHA
+  recorded in `hackkit.lock.json` — never a moving branch. See
+  [docs/catalog.md](docs/catalog.md) for the current pins.
+- **No secrets stored or printed.** Manifests, state, plans, and output carry
+  no credential values (output is run through a secret redactor). OAuth is
+  completed **inside the agent** (e.g. Claude Code `/mcp`), never by hackkit.
+- **Removal is scoped.** `remove` deletes only hackkit-managed entries and
+  warns when an entry was modified after install.
+
+## Reproducible files vs. machine-local state
+
+| File                     | Where                              | Shareable? | Contents |
+|--------------------------|------------------------------------|------------|----------|
+| `hackkit.json`           | project root                       | ✅ commit it | scope, agents, skill/MCP ids, preset, timestamps ([schema](src/manifest/schema.ts)) |
+| `hackkit.lock.json`      | project root                       | ✅ commit it | per-entry kind + pinned revision/local flag |
+| `~/.hackkit/state.json`  | user home (machine-local)          | ❌ never share | what *this machine* installed: timestamps, revisions, written-file SHA-256 hashes |
+
+The manifest/lockfile contain **no secrets** and are the reproducibility
+contract: clone, run `update`, get the same skill revisions on every machine.
+State stays local because it records machine-specific install times and drift.
+
+## `doctor`: what the levels mean
+
+`doctor` reports graduated confidence — and says exactly how far it got:
+
+- **L1** Agent detected (its config directory exists).
+- **L2** Config file exists and parses/validates for that agent.
+- **L3** hackkit-managed entries are present and match manifest + lockfile.
+- **L4** Skill files are present and `SKILL.md` frontmatter is valid.
+- **L5** On-disk file hashes match machine-local state (no drift).
+- **L6** *Live* MCP handshake succeeded (`initialize` + `tools/list`).
+
+Honesty rules: **a file existing is not a working integration** — L1–L5 are
+static checks only. L6 is performed **only** with `--live` (opt-in; 15s
+default timeout; read-only protocol messages, never mutating calls), and
+**level 6 is never claimed unless the handshake actually happened**. Servers
+that need OAuth may legitimately fail L6 until you sign in inside the agent.
+
+## Local development
+
+Requires **Node ≥ 22** (`engines` in `package.json`).
+
+```sh
+npm install
+npm run build      # tsc → dist/
+npm run typecheck  # tsc --noEmit
+npm test           # vitest run
+node dist/cli/index.js
+```
+
+Tests are isolated: temporary home/project dirs under the OS temp dir,
+mocked `fetch` for GitHub contents requests, **no live network**. Contributions
+to the catalog follow [docs/catalog.md](docs/catalog.md); security model in
+[docs/security.md](docs/security.md).
+
+## Agents at a glance
+
+| Agent | Status |
+|---|---|
+| Claude Code | ✅ verified adapter (skills + MCP, user & project scope) |
+| Codex | ✅ verified adapter (skills + MCP, user & project scope) |
+| OpenCode, Gemini CLI, Cursor, Copilot (VS Code / CLI) | 🔶 roadmap-researched — docs read, no adapter yet |
+| Cline, Roo Code, Windsurf | ⚪ unverified — no adapter, no claims |
+
+Full matrix: [docs/compatibility.md](docs/compatibility.md). Verified against
+official docs accessed 2026-12-09; MCP uses Streamable HTTP as the current
+transport (HTTP+SSE is deprecated):
+[Claude Code skills](https://code.claude.com/docs/en/skills) ·
+[Claude Code MCP](https://code.claude.com/docs/en/mcp) ·
+[Codex skills](https://developers.openai.com/codex/skills) ·
+[Codex MCP](https://developers.openai.com/codex/mcp) ·
+[MCP transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+
+## Limitations
+
+- Only Claude Code and Codex have adapters; roadmap agents are not installed
+  into, and unverified agents get no writes at all.
+- JSON config merges re-serialize the file: **JSON comments/formatting are
+  not preserved** (see security docs). Codex TOML is preserved surgically.
+- Claude Code **user-scope** MCP is registered via `claude mcp add-json`
+  (Claude owns `~/.claude.json`); hackkit never hand-writes that file.
+- Codex project config is only read in **trusted** projects; env vars are by
+  name only (Codex does no `${...}` expansion), so keyed servers may need a
+  manual `env` table after install.
+- Most catalog entries have `licenseVerified: false` — see
+  [docs/catalog.md](docs/catalog.md) appendix before redistributing anything.
+- The `stripe` catalog entry is roadmap-only and not installable.
+- `hackkit` name availability on npm is unverified (see top of this file).
+
+## License
+
+MIT — see [LICENSE](LICENSE). (Catalog content keeps each upstream's own
+license status; hackkit's MIT license does not relicense third-party skills.)

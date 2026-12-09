@@ -1,0 +1,178 @@
+import { checkbox, confirm, input, select } from '@inquirer/prompts';
+import type { McpEntry, SkillEntry } from '../catalog/schema.js';
+import { PRESETS, type Preset } from '../catalog/presets.js';
+import type { Scope } from '../adapters/types.js';
+
+export class CancelledError extends Error {
+  constructor() {
+    super('Cancelled.');
+    this.name = 'CancelledError';
+  }
+}
+
+function rethrowCancelled(err: unknown): never {
+  if (err instanceof Error && err.name === 'ExitPromptError') {
+    throw new CancelledError();
+  }
+  throw err;
+}
+
+async function catchCancel<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    rethrowCancelled(err);
+  }
+}
+
+export interface DetectedAgentInfo {
+  id: string;
+  displayName: string;
+  detected: boolean;
+  detail: string;
+}
+
+export async function askScope(): Promise<Scope> {
+  const answer = await catchCancel(
+    select({
+      message: 'Install scope:',
+      choices: [
+        { name: 'Project (this repo only)', value: 'project' as Scope },
+        { name: 'User (whole machine)', value: 'user' as Scope },
+      ],
+    }),
+  );
+  return answer;
+}
+
+export async function askAgents(detected: DetectedAgentInfo[]): Promise<string[]> {
+  return catchCancel(
+    checkbox({
+      message: 'Which agents?',
+      choices: detected.map((d) => ({
+        name: `${d.displayName} (${d.id})${d.detected ? '' : ' — not detected'}`,
+        value: d.id,
+        checked: d.detected,
+      })),
+      pageSize: 15,
+    }),
+  );
+}
+
+export async function askPreset(): Promise<string | null> {
+  const presets = Object.values(PRESETS);
+  const answer = await catchCancel(
+    select({
+      message: 'Preset (optional):',
+      choices: [
+        { name: 'None', value: '' },
+        ...presets.map((p: Preset) => ({
+          name: `${p.name} — ${p.description}`,
+          value: p.id,
+        })),
+      ],
+    }),
+  );
+  return answer === '' ? null : answer;
+}
+
+function skillDescription(s: SkillEntry): string {
+  const license = s.licenseVerified && s.license ? s.license : 'license unverified';
+  return `${s.author} · ${license}`;
+}
+
+function matchesSkillFilter(s: SkillEntry, filter: string): boolean {
+  if (!filter) return true;
+  const q = filter.toLowerCase();
+  return [s.id, s.name, s.description, s.author, ...s.categories, ...s.tags]
+    .join(' ')
+    .toLowerCase()
+    .includes(q);
+}
+
+export async function askSkills(
+  catalogSkills: SkillEntry[],
+  installedIds: Set<string>,
+  filter?: string,
+): Promise<string[]> {
+  let f = filter;
+  if (f === undefined) {
+    const typed = await catchCancel(
+      input({
+        message: 'Filter skills (blank = all):',
+      }),
+    );
+    f = typed.trim();
+  }
+  const choices = catalogSkills
+    .filter((s) => matchesSkillFilter(s, f ?? ''))
+    .map((s) => ({
+      name: `${s.name} (${s.id})`,
+      value: s.id,
+      description: skillDescription(s),
+      checked: installedIds.has(s.id),
+    }));
+  return catchCancel(
+    checkbox({
+      message: 'Select skills:',
+      choices,
+      pageSize: 15,
+    }),
+  );
+}
+
+function matchesMcpFilter(m: McpEntry, filter: string): boolean {
+  if (!filter) return true;
+  const q = filter.toLowerCase();
+  return [m.id, m.name, m.description, m.author, ...m.categories, ...m.tags]
+    .join(' ')
+    .toLowerCase()
+    .includes(q);
+}
+
+export async function askMcpServers(
+  catalogMcp: McpEntry[],
+  installedIds: Set<string>,
+  filter?: string,
+): Promise<string[]> {
+  let f = filter;
+  if (f === undefined) {
+    const typed = await catchCancel(
+      input({
+        message: 'Filter MCP servers (blank = all):',
+      }),
+    );
+    f = typed.trim();
+  }
+  const choices = catalogMcp
+    .filter((m) => matchesMcpFilter(m, f ?? ''))
+    .map((m) => {
+      if (m.install.kind === 'roadmap') {
+        return {
+          name: `${m.name} (${m.id})`,
+          value: m.id,
+          description: `${m.author} · roadmap (not installable)`,
+          disabled: true as const,
+          checked: false,
+        };
+      }
+      const license = m.licenseVerified && m.license ? m.license : 'license unverified';
+      return {
+        name: `${m.name} (${m.id})`,
+        value: m.id,
+        description: `${m.author} · ${license}`,
+        checked: installedIds.has(m.id),
+      };
+    });
+  return catchCancel(
+    checkbox({
+      message: 'Select MCP servers:',
+      choices,
+      pageSize: 15,
+    }),
+  );
+}
+
+export async function askConfirm(message: string): Promise<boolean> {
+  return catchCancel(confirm({ message, default: false }));
+}

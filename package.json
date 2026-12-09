@@ -1,0 +1,35 @@
+{
+  "name": "hackkit",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "hackkit": "./dist/cli/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx src/cli/index.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "commander": "^15",
+    "@inquirer/prompts": "^9",
+    "zod": "^4",
+    "smol-toml": "^1"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "vitest": "^3",
+    "@types/node": "^22",
+    "tsx": "^4"
+  }
+}

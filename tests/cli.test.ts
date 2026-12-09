@@ -1,0 +1,273 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
+const distCli = join(root, 'dist', 'cli', 'index.js');
+const srcCli = join(root, 'src', 'cli', 'index.ts');
+const tsxCli = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const cliPrefix: string[] = existsSync(distCli) ? [distCli] : [tsxCli, srcCli];
+
+const tempRoots: string[] = [];
+
+function makeTemp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(dir);
+  return dir;
+}
+
+function makeHomeProj(): { home: string; proj: string } {
+  const home = makeTemp('hackkit-home-');
+  const proj = makeTemp('hackkit-proj-');
+  return { home, proj };
+}
+
+interface RunResult {
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+function runCli(args: string[], home: string, proj: string): RunResult {
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), NO_COLOR: '1' };
+  delete env['HACKKIT_HOME'];
+  const fullArgs = [...cliPrefix, '--home', home, '--project-root', proj, ...args];
+  const res = spawnSync(process.execPath, fullArgs, { cwd: proj, env, encoding: 'utf8', timeout: 55000 });
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout ?? '',
+    stderr: res.stderr ?? '',
+  };
+}
+
+function seedKeepmeMcp(proj: string): void {
+  const doc = {
+    mcpServers: {
+      keepme: { command: 'echo', args: ['keep'] },
+    },
+    extraTopKey: 'keep-me',
+  };
+  writeFileSync(join(proj, '.mcp.json'), `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+}
+
+function setupInstalled(): { home: string; proj: string; result: RunResult } {
+  const { home, proj } = makeHomeProj();
+  seedKeepmeMcp(proj);
+  const result = runCli(
+    [
+      'init',
+      '--scope',
+      'project',
+      '--agents',
+      'claude-code,codex',
+      '--skills',
+      'scope-to-demo',
+      '--mcp',
+      'playwright,context7',
+      '--yes',
+    ],
+    home,
+    proj,
+  );
+  return { home, proj, result };
+}
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop()!;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // best effort cleanup
+    }
+  }
+});
+
+describe('hackkit CLI', () => {
+  it('list shows catalog entries', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(['list'], home, proj);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('frontend-design');
+    expect(res.stdout).toContain('roadmap');
+    expect(res.stdout).toContain('context7');
+  }, 60000);
+
+  it('init installs skill + mcp for both adapters and writes manifest/state', () => {
+    const { home, proj, result } = setupInstalled();
+    expect(result.status).toBe(0);
+
+    expect(existsSync(join(proj, '.claude', 'skills', 'scope-to-demo', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(proj, '.agents', 'skills', 'scope-to-demo', 'SKILL.md'))).toBe(true);
+
+    const mcpJson = JSON.parse(readFileSync(join(proj, '.mcp.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+      extraTopKey?: string;
+    };
+    expect(mcpJson.mcpServers['context7']).toBeDefined();
+    expect(mcpJson.mcpServers['keepme']).toBeDefined();
+    expect(mcpJson.extraTopKey).toBe('keep-me');
+
+    const toml = readFileSync(join(proj, '.codex', 'config.toml'), 'utf8');
+    expect(toml).toContain('[mcp_servers.playwright]');
+
+    expect(existsSync(join(proj, 'hackkit.json'))).toBe(true);
+    expect(existsSync(join(proj, 'hackkit.lock.json'))).toBe(true);
+    expect(existsSync(join(home, '.hackkit', 'state.json'))).toBe(true);
+
+    expect(result.stdout.toLowerCase()).toContain('does not complete authentication');
+    expect(result.stdout).not.toContain('${');
+  }, 60000);
+
+  it('rerunning init leaves .mcp.json byte-identical', () => {
+    const { home, proj, result } = setupInstalled();
+    expect(result.status).toBe(0);
+    const before = readFileSync(join(proj, '.mcp.json'));
+    const rerun = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code,codex',
+        '--skills',
+        'scope-to-demo',
+        '--mcp',
+        'playwright,context7',
+        '--yes',
+      ],
+      home,
+      proj,
+    );
+    expect(rerun.status).toBe(0);
+    const after = readFileSync(join(proj, '.mcp.json'));
+    expect(after.equals(before)).toBe(true);
+  }, 60000);
+
+  it('dry-run writes nothing', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code,codex',
+        '--skills',
+        'scope-to-demo',
+        '--mcp',
+        'playwright,context7',
+        '--dry-run',
+        '--yes',
+      ],
+      home,
+      proj,
+    );
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Dry run: no files were written.');
+    expect(readdirSync(proj)).toHaveLength(0);
+    const hackkitHome = join(home, '.hackkit');
+    const hasState = existsSync(join(hackkitHome, 'state.json'));
+    expect(hasState).toBe(false);
+  }, 60000);
+
+  it('requires --yes for noninteractive writes', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code',
+        '--skills',
+        'scope-to-demo',
+      ],
+      home,
+      proj,
+    );
+    expect(res.status).not.toBe(0);
+    expect(`${res.stdout}\n${res.stderr}`).toMatch(/--yes/);
+    expect(existsSync(join(proj, '.mcp.json'))).toBe(false);
+  }, 60000);
+
+  it('rejects unknown skill ids', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code',
+        '--skills',
+        'no-such-skill',
+        '--yes',
+      ],
+      home,
+      proj,
+    );
+    expect(res.status).not.toBe(0);
+    expect(`${res.stdout}\n${res.stderr}`).toContain('no-such-skill');
+  }, 60000);
+
+  it('doctor passes after install and fails on empty project', () => {
+    const { home, proj, result } = setupInstalled();
+    expect(result.status).toBe(0);
+    const ok = runCli(['doctor'], home, proj);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/L1|L4|action-required/i);
+
+    const empty = makeHomeProj();
+    const bad = runCli(['doctor'], empty.home, empty.proj);
+    expect(bad.status).not.toBe(0);
+  }, 60000);
+
+  it('remove deletes skill dirs and mcp entries but keeps unrelated servers', () => {
+    const { home, proj, result } = setupInstalled();
+    expect(result.status).toBe(0);
+    const res = runCli(
+      ['remove', '--skills', 'scope-to-demo', '--mcp', 'playwright', '--yes'],
+      home,
+      proj,
+    );
+    expect(res.status).toBe(0);
+    expect(existsSync(join(proj, '.claude', 'skills', 'scope-to-demo'))).toBe(false);
+    expect(existsSync(join(proj, '.agents', 'skills', 'scope-to-demo'))).toBe(false);
+
+    const mcpJson = JSON.parse(readFileSync(join(proj, '.mcp.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(mcpJson.mcpServers['keepme']).toBeDefined();
+
+    const manifest = JSON.parse(readFileSync(join(proj, 'hackkit.json'), 'utf8')) as {
+      skills: string[];
+    };
+    expect(manifest.skills).not.toContain('scope-to-demo');
+  }, 60000);
+
+  it('NO_COLOR output contains no ANSI escapes', () => {
+    const { home, proj } = makeHomeProj();
+    mkdirSync(proj, { recursive: true });
+    const res = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code',
+        '--skills',
+        'scope-to-demo',
+        '--yes',
+      ],
+      home,
+      proj,
+    );
+    expect(res.status).toBe(0);
+    expect(res.stdout).not.toContain('\x1b[');
+    expect(res.stderr).not.toContain('\x1b[');
+  }, 60000);
+});

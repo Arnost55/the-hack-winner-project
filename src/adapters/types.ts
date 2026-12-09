@@ -1,0 +1,61 @@
+import type { McpEntry, SkillEntry } from '../catalog/schema.js';
+import type { PlanAction } from '../planner/plan.js';
+
+export type Scope = 'project' | 'user';
+
+export interface InstallContext {
+  homeDir: string;
+  projectRoot: string;
+  scope: Scope;
+}
+
+export interface DetectedAgent {
+  detected: boolean;
+  detail: string;
+}
+
+export interface InstalledState {
+  skills: string[];
+  mcpServers: string[];
+}
+
+export interface ConfigValidation {
+  valid: boolean;
+  errors: string[];
+}
+
+export interface AgentAdapter {
+  id: string;
+  displayName: string;
+  /** Detect whether this agent tool is present on the machine. */
+  detect(ctx: InstallContext): Promise<DetectedAgent>;
+  /** Directory that skill folders are installed into for the given scope. */
+  skillsDir(ctx: InstallContext): string;
+  /** Agent-native MCP config file path, or null when the agent has none. */
+  mcpConfigPath(ctx: InstallContext): string | null;
+  /**
+   * Pure planning: given already-fetched skill files, return the actions to
+   * write them under skillsDir(ctx)/<skill.id>. Adapters never fetch or write.
+   */
+  planSkillInstall(
+    ctx: InstallContext,
+    skill: SkillEntry,
+    files: { relativePath: string; content: string }[],
+  ): PlanAction[];
+  /**
+   * Plan one MCP install. `overlay` optionally carries pending (not yet
+   * written) file contents by absolute path, accumulated by the caller while
+   * planning several MCP entries against the same config file: when the
+   * config path is present in the overlay, read/merge against the overlay
+   * content instead of the stale on-disk content. Callers coalescing
+   * multiple plans for one path must restore the original on-disk baseHash
+   * onto the surviving write-file action (an overlay-based plan's baseHash
+   * hashes the overlay content, not the disk file).
+   */
+  planMcpInstall(ctx: InstallContext, mcp: McpEntry, overlay?: ReadonlyMap<string, string>): PlanAction[];
+  planRemoveSkill(ctx: InstallContext, skillId: string): PlanAction[];
+  /** Same overlay contract as planMcpInstall, for sequential removals. */
+  planRemoveMcp(ctx: InstallContext, mcp: McpEntry, overlay?: ReadonlyMap<string, string>): PlanAction[];
+  readInstalled(ctx: InstallContext): Promise<InstalledState>;
+  validateConfig(path: string): Promise<ConfigValidation>;
+}
