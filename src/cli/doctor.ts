@@ -166,7 +166,8 @@ function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boole
       }
       return false;
     }
-    if (agentId === 'codex') {
+    if (agentId === 'codex' || agentId === 'grok') {
+      // TOML-backed agents: [mcp_servers.<name>] section presence.
       const adapter = getAdapter(agentId)!;
       const path = adapter.mcpConfigPath(ctx);
       if (path === null) return false;
@@ -386,10 +387,28 @@ async function checkMcp(
   const detail: string[] = [];
   const adapter = getAdapter(agentId)!;
 
+  const configPath = adapter.mcpConfigPath(ctx);
+  // Some adapters deliberately have no config surface for a given scope
+  // (e.g. Cline has no project-scope MCP file). That is "not applicable",
+  // not a failure: report L1 as configured-by-design so a successful init
+  // does not fail doctor.
+  if (configPath === null && agentId === 'cline' && ctx.scope === 'project') {
+    detail.push('L1: n/a (Cline has no project-scope MCP file; use user scope)');
+    return {
+      agentId,
+      entryId: entry.id,
+      kind: 'mcp',
+      level1ConfigExists: true,
+      level2Valid: null,
+      level3RuntimeOk: null,
+      level3Detail: 'not applicable at project scope',
+      level4Auth: 'unknown',
+      detail,
+    };
+  }
+
   const level1 = mcpLevel1(ctx, agentId, entry.id);
   detail.push(level1 ? `L1: configured in ${adapter.displayName} config` : `L1: not found in ${adapter.displayName} config`);
-
-  const configPath = adapter.mcpConfigPath(ctx);
   let level2: boolean | null = null;
   if (configPath === null) {
     detail.push('L2: n/a (no editable config file for this agent/scope)');

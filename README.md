@@ -23,9 +23,10 @@ tell what is drifted, modified, or safe to remove.
   environment — a correctly placed config file is not a working integration
   (see [doctor honesty](#doctor-what-the-levels-mean)).
 - **Verified adapters:** Claude Code, Codex, OpenCode, Gemini CLI, Cursor,
-  GitHub Copilot, Command Code, and T3 Code (MCP-only). **Roadmap-researched**
-  (docs read, no adapter yet): Antigravity CLI, DeepSeek Harness (`dsh`),
-  Cursor Terminal UI. Everything
+  GitHub Copilot, Command Code, T3 Code (MCP-only), Antigravity CLI, Grok
+  Build Terminal (TOML), Devin Local, Cline (MCP user-scope only), Roo Code
+  (MCP project-scope only), DeepSeek Harness (skills only — MCP prints
+  manual patch instructions by design). Everything
   else is unverified. See [docs/compatibility.md](docs/compatibility.md).
 
 ## Quickstart
@@ -147,8 +148,12 @@ to the catalog follow [docs/catalog.md](docs/catalog.md); security model in
 | GitHub Copilot | ✅ verified adapter (VS Code portable + CLI shared files; legacy `.vscode/mcp.json` excluded) |
 | Command Code | ✅ verified adapter (skills + MCP; `local` scope not targeted — slug undocumented) |
 | T3 Code | ✅ verified adapter (MCP-only, user scope; no skill surface) |
-| Antigravity CLI, DeepSeek Harness, Cursor Terminal UI | 🔶 roadmap-researched — docs read, no adapter yet |
-| Cline, Roo Code, Windsurf | ⚪ unverified — no adapter, no claims |
+| Antigravity CLI | ✅ verified adapter (successor to Gemini CLI paths) |
+| Grok Build (Terminal) | ✅ verified adapter (TOML, separate from Cursor IDE JSON) |
+| Devin Local (Windsurf successor) | ✅ verified adapter (legacy Windsurf paths import-only, never written) |
+| Cline | ✅ verified adapter (MCP user-scope only; project MCP plans warn) |
+| Roo Code | ✅ verified adapter (MCP project-scope only; global file is VS Code-managed) |
+| DeepSeek Harness | ✅ verified adapter (skills only; MCP is manual patch by design — preview software) |
 
 Full matrix: [docs/compatibility.md](docs/compatibility.md). Verified against
 official docs accessed 2026-12-09; MCP uses Streamable HTTP as the current
@@ -161,9 +166,10 @@ transport (HTTP+SSE is deprecated):
 
 ## Limitations
 
-- Only the eight verified adapters above install anything; roadmap agents
-  (Antigravity CLI, DeepSeek Harness, Cursor Terminal UI) are not installed
-  into, and unverified agents get no writes at all.
+- Only the fourteen verified adapters above install anything; unverified
+  agents get no writes at all. Some adapters are deliberately partial and
+  say so at plan time: Cline (MCP user-scope only), Roo Code (MCP
+  project-scope only), T3 Code (MCP-only), DeepSeek Harness (skills only).
 - JSON config merges re-serialize the file: **JSON comments/formatting are
   not preserved** (see security docs). Codex TOML is preserved surgically.
 - Claude Code **user-scope** MCP is registered via `claude mcp add-json`
