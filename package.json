@@ -1,6 +1,6 @@
 {
   "name": "hackkit-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Interactive installer for curated agent skills and MCP server configuration across coding agents",
   "license": "MIT",
   "repository": {
