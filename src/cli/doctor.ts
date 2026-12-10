@@ -557,9 +557,15 @@ async function checkMcp(
   // does not fail doctor.
   if (
     configPath === null &&
-    ((agentId === 'cline' && ctx.scope === 'project') || (agentId === 'muse' && ctx.scope === 'project'))
+    (agentId === 'agents' ||
+      (agentId === 'cline' && ctx.scope === 'project') ||
+      (agentId === 'muse' && ctx.scope === 'project'))
   ) {
-    detail.push(`L1: n/a (${adapter.displayName} has no MCP file for scope "${ctx.scope}"); use another scope`);
+    detail.push(
+      agentId === 'agents'
+        ? `L1: n/a (${adapter.displayName} has no MCP file by design at scope "${ctx.scope}"); configure MCP in the agent's own config file`
+        : `L1: n/a (${adapter.displayName} has no MCP file for scope "${ctx.scope}"); use another scope`,
+    );
     return {
       agentId,
       entryId: entry.id,

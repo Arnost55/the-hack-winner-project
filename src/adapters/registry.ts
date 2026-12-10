@@ -1,3 +1,4 @@
+import { agentsAdapter } from './agents.js';
 import { ampAdapter } from './amp.js';
 import { antigravityAdapter } from './antigravity.js';
 import { augmentAdapter } from './augment.js';
@@ -53,6 +54,7 @@ export const AGENT_IDS = [
   'kilo',
   'junie',
   'continue',
+  'agents',
 ] as const;
 
 export const ADAPTERS: AgentAdapter[] = [
@@ -82,6 +84,7 @@ export const ADAPTERS: AgentAdapter[] = [
   kiloAdapter,
   junieAdapter,
   continueAdapter,
+  agentsAdapter,
 ];
 
 export function getAdapter(id: string): AgentAdapter | undefined {
@@ -114,3 +117,4 @@ export { augmentAdapter } from './augment.js';
 export { kiloAdapter } from './kilo.js';
 export { junieAdapter } from './junie.js';
 export { continueAdapter } from './continue.js';
+export { agentsAdapter } from './agents.js';

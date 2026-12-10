@@ -198,6 +198,7 @@ to the catalog follow [docs/catalog.md](docs/catalog.md); security model in
 | Kiro, Pi, Muse Code, Zed, Warp, Amp | ✅ verified adapters (Muse: MCP user-scope only) |
 | Qwen Code, Trae, Augment Code, Kilo Code, Junie | ✅ verified adapters (Trae: MCP project-scope only) |
 | Continue | ✅ verified adapter (MCP only; skills not documented) |
+| Generic .agents | ✅ verified adapter (skills only; shared `.agents/skills` dir — MCP warn-only, no generic `.agents` MCP file is verified) |
 | Aider, Void, Firebase Studio | ⚪ no adapter — documented roadmap/unsupported (Aider has no MCP/skills; Void archived; Firebase Studio sunsetting) |
 
 Full matrix: [docs/compatibility.md](docs/compatibility.md). Verified against

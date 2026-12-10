@@ -16,7 +16,7 @@ Grok Build Terminal (TOML), Devin Local, Cline (MCP user-scope only), Roo Code
 Kiro, Pi, Muse Code (MCP user-scope only), Zed, Warp, Amp, Qwen Code, Trae
 (MCP project-scope only), Augment Code, Kilo Code, Junie, Continue (MCP only;
 skills not documented; project scope writes standalone server files, user scope
-is paste-instructed).
+is paste-instructed), Generic .agents (skills only; MCP is warn-only by design).
 
 | Agent | Status | Skills (user) | Skills (project) | MCP (user) | MCP (project) | Format | Transports | Env syntax | Auth | Docs | Verified |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -34,6 +34,7 @@ is paste-instructed).
 | Cline | verified adapter — MCP is user-scope only (single shared settings file; no project MCP file documented) | `~/.cline/skills/<id>` | `<root>/.cline/skills/<id>` | `~/.cline/data/settings/cline_mcp_settings.json` `mcpServers` (nested `transport` entry shape; env path overrides `CLINE_MCP_SETTINGS_PATH`/`CLINE_DATA_DIR`/`CLINE_DIR` NOT honored by hackkit) | none documented — project MCP plans are warn-only | JSON | stdio (`transport.type:"stdio"`), Streamable HTTP (`"streamableHttp"` exact; never omit remote type, never emit `sse`) | `${env:VAR}` (extension repo-code only; hackkit emits none in v1) | Static headers or browser OAuth in-product; hackkit writes neither | [mcp](https://docs.cline.bot/mcp/mcp-overview) · [skills](https://docs.cline.bot/customization/skills) | ✅ 2026-12-09 |
 | Roo Code | verified adapter — MCP project-scope only (global file lives in VS Code storage, no literal OS path derivable; user MCP plans are warn-only) | `~/.roo/skills/<id>` | `<root>/.roo/skills/<id>` | warn-only (VS Code globalStorageUri) | `<root>/.roo/mcp.json` `mcpServers` | JSON | stdio (`command`/`args`, no type), Streamable HTTP (`type:"streamable-http"` exact, required for remote), SSE legacy never emitted | `${env:NAME}` (hackkit emits none in v1) | Static headers only in config; hackkit writes none | [mcp](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo/) · [skills](https://roocodeinc.github.io/Roo-Code/features/skills/) | ✅ 2026-12-09 |
 | DeepSeek Harness (`dsh`) | verified adapter (skills only) — MCP is warn-only by design: hackkit never edits `cordis.patch.yml` (insert is append-not-upsert, duplicate id/serverName crashes the loader, config full-replacement, home layer outranks profile). Plans print a ready-to-paste patch snippet instead. Developer preview (`dsh-v0.2.3-alpha.4` at research time; upstream warns of breaking changes). | `~/.dsh/skills/<id>` (rank-400 root; also read: `~/.agents/skills`) | `<root>/.dsh/skills/<id>` (rank-100; project root = nearest `.git` ancestor) | warn-only (Cordis patch layers: `~/.dsh/profiles/<name>/cordis.patch.yml` or `$DSH_HOME/cordis.patch.yml`) | warn-only (same patch-layer model) | SKILL.md (MCP: YAML patch, user-managed) | stdio, streamable-http (snippet only) | `!!js process.env.X` in patch YAML (snippet uses it for secrets guidance) | per vendor docs; OAuth/keys handled by user and dsh | [skills ref](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/skills) · [mcp guide](https://deepseek-harness.github.io/deepseek-harness/en/guide/mcp-memory) | ✅ 2026-12-09 (skills) / MCP manual |
+| Generic .agents | verified adapter (skills only) — MCP is warn-only by design: no generic `.agents` MCP config file is verified (Antigravity's `.agents/mcp_config.json` is Antigravity-specific, not a shared convention) | `$HOME/.agents/skills/<id>` | `<repo>/.agents/skills/<id>` | warn-only (no generic `.agents` MCP file) | warn-only (no generic `.agents` MCP file) | SKILL.md | n/a (MCP never written) | n/a (no config written) | n/a (no MCP config; user configures the agent's own file) | [skills spec](https://agentskills.io/specification) | ✅ 2026-12-10 |
 
 ## Notes that matter
 
@@ -77,6 +78,15 @@ is paste-instructed).
 - **T3 Code is MCP-only by design.** It layers servers onto underlying agents
   it never edits; there is no T3-owned skill directory. Skill plans for T3
   Code are warn-only and direct users to install into the underlying agent.
+- **`.agents/skills` is shared, `.agents` MCP is not.** `<root>/.agents/skills`
+  and `$HOME/.agents/skills` are documented compatibility read locations for
+  several agents (Codex, Zed, Warp, Amp, Muse, Antigravity; Kiro, Pi, Qwen Code
+  and Roo Code also read it but write their own directories), so the Generic
+  .agents adapter installs skills there. No generic `.agents` MCP config file is
+  verified — Antigravity's `.agents/mcp_config.json` is Antigravity-specific —
+  so its MCP plans are warn-only and never write a guessed config; configure MCP
+  in the agent's own file. `doctor` reports its MCP surface as not applicable at
+  both scopes. Docs: [Agent Skills specification](https://agentskills.io/specification).
 - **DeepSeek Harness is preview software.** Its README warns of breaking
   changes, and MCP mounts live in Cordis patch YAML where `config` is full
   replacement (not a mergeable map). Documented here for honesty; no adapter
