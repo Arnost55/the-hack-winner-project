@@ -115,10 +115,10 @@ VERDICT: yes - the skill converts general caution into a checkable evidence tabl
 
 | Case | Without skill | With skill | Delta | Evidence |
 |---|---|---|---|---|
-| 1 | not run | not run | - | Pending: needs a real or supplied event page text. |
-| 2 | not run | not run | - | Pending: needs a real or supplied MLH rules text. |
+| 1 | FAIL | PASS | FAIL -> PASS | Without: invented a 5-criterion weighted rubric and assumed a rubric model. With: every criteria item `not retrievable`, model `unknown` with what would resolve it, published dates/fields/team size kept, and a date conflict escalated instead of silently resolved |
+| 2 | FAIL | PASS | FAIL -> PASS | Without: weights captured but no rubric-model label or quoted source, and PLAN.md was a build timeline. With: model recorded as `MLH-style` with the quote, and PLAN.md maps each criterion to demo evidence (status, owner, unknowns flagged) |
 
-VERDICT: not yet evaluated - the skill's hard-stop behaviour is asserted by its instructions, not measured.
+VERDICT: yes - it forces the rubric model to be recorded rather than assumed, keeps published facts while marking the rest `not retrievable`, and turns PLAN.md into a per-criterion evidence map.
 
 ## Summary
 
@@ -132,6 +132,6 @@ VERDICT: not yet evaluated - the skill's hard-stop behaviour is asserted by its 
 | demo-reliability | helps (2/2) |
 | pitch-and-submission | helps (2/2) |
 | sponsor-proof | helps (1/1) |
-| event-compiler | not yet evaluated |
+| event-compiler | helps (2/2) |
 
 Every skill that was evaluated measurably helped, so none is reported as not worth shipping - but the deltas are directional: some pairs ran in-context rather than as independent processes, and a stronger signal would come from re-running them as separate agents.
