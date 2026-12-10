@@ -6,9 +6,12 @@
 
 hackkit is a small installer + catalog for AI coding agents. It installs
 **skills** (reusable instruction bundles, `SKILL.md` + files) and registers
-**MCP servers** into the config locations each agent actually reads, for
-Claude Code, Codex, OpenCode, Gemini CLI, Cursor, GitHub Copilot, Command
-Code, and T3 Code (MCP-only) today. It records what it did in shareable per-project
+**MCP servers** into the config locations each agent actually reads, for 26
+agents today (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, GitHub
+Copilot, Command Code, T3 Code, Antigravity CLI, Grok Build Terminal, Devin
+Local, Cline, Roo Code, DeepSeek Harness, Kiro, Pi, Muse Code, Zed, Warp, Amp,
+Qwen Code, Trae, Augment Code, Kilo Code, Junie and Continue), each with its
+documented limits. It records what it did in shareable per-project
 files (`hackkit.json` / `hackkit.lock.json`) so a setup can be reproduced on
 another machine, and machine-local state (`~/.hackkit/state.json`) so it can
 tell what is drifted, modified, or safe to remove.
@@ -23,11 +26,14 @@ tell what is drifted, modified, or safe to remove.
   environment — a correctly placed config file is not a working integration
   (see [doctor honesty](#doctor-what-the-levels-mean)).
 - **Verified adapters:** Claude Code, Codex, OpenCode, Gemini CLI, Cursor,
-  GitHub Copilot, Command Code, T3 Code (MCP-only), Antigravity CLI, Grok
-  Build Terminal (TOML), Devin Local, Cline (MCP user-scope only), Roo Code
-  (MCP project-scope only), DeepSeek Harness (skills only — MCP prints
-  manual patch instructions by design). Everything
-  else is unverified. See [docs/compatibility.md](docs/compatibility.md).
+  GitHub Copilot, Command Code, T3 Code, Antigravity CLI, Grok Build Terminal,
+  Devin Local, Cline, Roo Code, DeepSeek Harness, Kiro, Pi, Muse Code, Zed,
+  Warp, Amp, Qwen Code, Trae, Augment Code, Kilo Code, Junie and Continue —
+  each with documented limits (some are deliberately partial: MCP-only,
+  skills-only, or one-scope-only).
+  **Roadmap / unsupported** (documented with evidence, no adapter): Aider
+  (no MCP/skills), Void (archived), Firebase Studio (sunsetting).
+  See [docs/compatibility.md](docs/compatibility.md).
 
 ## Quickstart
 
@@ -154,6 +160,10 @@ to the catalog follow [docs/catalog.md](docs/catalog.md); security model in
 | Cline | ✅ verified adapter (MCP user-scope only; project MCP plans warn) |
 | Roo Code | ✅ verified adapter (MCP project-scope only; global file is VS Code-managed) |
 | DeepSeek Harness | ✅ verified adapter (skills only; MCP is manual patch by design — preview software) |
+| Kiro, Pi, Muse Code, Zed, Warp, Amp | ✅ verified adapters (Muse: MCP user-scope only) |
+| Qwen Code, Trae, Augment Code, Kilo Code, Junie | ✅ verified adapters (Trae: MCP project-scope only) |
+| Continue | ✅ verified adapter (MCP only; skills not documented) |
+| Aider, Void, Firebase Studio | ⚪ no adapter — documented roadmap/unsupported (Aider has no MCP/skills; Void archived; Firebase Studio sunsetting) |
 
 Full matrix: [docs/compatibility.md](docs/compatibility.md). Verified against
 official docs accessed 2026-12-09; MCP uses Streamable HTTP as the current
@@ -166,10 +176,12 @@ transport (HTTP+SSE is deprecated):
 
 ## Limitations
 
-- Only the fourteen verified adapters above install anything; unverified
-  agents get no writes at all. Some adapters are deliberately partial and
-  say so at plan time: Cline (MCP user-scope only), Roo Code (MCP
-  project-scope only), T3 Code (MCP-only), DeepSeek Harness (skills only).
+- All 26 verified adapters above install something; several are deliberately
+  partial and say so at plan time: Cline (MCP user-scope only), Roo Code
+  (MCP project-scope only), T3 Code (MCP-only), DeepSeek Harness (skills
+  only), Muse Code (MCP user-scope only), Trae (MCP project-scope only),
+  Continue (MCP only). Unsupported products (Aider, Void, Firebase Studio)
+  get no writes at all.
 - JSON config merges re-serialize the file: **JSON comments/formatting are
   not preserved** (see security docs). Codex TOML is preserved surgically.
 - Claude Code **user-scope** MCP is registered via `claude mcp add-json`

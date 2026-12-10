@@ -12,7 +12,11 @@ MCP transport baseline: Streamable HTTP is current; HTTP+SSE is deprecated
 Verified adapters (in registry order): Claude Code, Codex, OpenCode, Gemini CLI,
 Cursor, GitHub Copilot, Command Code, T3 Code (MCP-only), Antigravity CLI,
 Grok Build Terminal (TOML), Devin Local, Cline (MCP user-scope only), Roo Code
-(MCP project-scope only), DeepSeek Harness (skills only; MCP is warn-only by design).
+(MCP project-scope only), DeepSeek Harness (skills only; MCP is warn-only by design),
+Kiro, Pi, Muse Code (MCP user-scope only), Zed, Warp, Amp, Qwen Code, Trae
+(MCP project-scope only), Augment Code, Kilo Code, Junie, Continue (MCP only;
+skills not documented; project scope writes standalone server files, user scope
+is paste-instructed).
 
 | Agent | Status | Skills (user) | Skills (project) | MCP (user) | MCP (project) | Format | Transports | Env syntax | Auth | Docs | Verified |
 |---|---|---|---|---|---|---|---|---|---|---|---|

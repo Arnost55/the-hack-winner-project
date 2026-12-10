@@ -288,12 +288,24 @@ function backupDirFor(homeDir: string): string {
 
 function splitPlan(plan: Plan): { apply: Plan; warnings: string[] } {
   const warnings: string[] = [...plan.warnings];
+  const byPath = new Map<string, Extract<PlanAction, { type: 'write-file' }>>();
   const actions: PlanAction[] = [];
   for (const action of plan.actions) {
-    if (action.type === 'warn') warnings.push(action.message);
-    else actions.push(action);
+    if (action.type === 'warn') {
+      warnings.push(action.message);
+    } else if (action.type === 'write-file') {
+      // Several adapters may target the SAME shared file (e.g. many agents
+      // read `.agents/skills/<id>/SKILL.md`). Keep ONE action per path: the
+      // latest content wins (it was planned against the earlier pending
+      // content), but the FIRST action's baseHash is kept because that is the
+      // hash of the actual on-disk file the plan was validated against.
+      const prior = byPath.get(action.path);
+      byPath.set(action.path, { ...action, baseHash: prior ? prior.baseHash : action.baseHash });
+    } else {
+      actions.push(action);
+    }
   }
-  return { apply: { actions, warnings: [] }, warnings };
+  return { apply: { actions: [...actions, ...byPath.values()], warnings: [] }, warnings };
 }
 
 function printPlan(plan: Plan, sel: Selection, homeDir: string, projectRoot: string): void {

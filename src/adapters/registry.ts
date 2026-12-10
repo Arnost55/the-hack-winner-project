@@ -1,17 +1,29 @@
+import { ampAdapter } from './amp.js';
 import { antigravityAdapter } from './antigravity.js';
+import { augmentAdapter } from './augment.js';
 import { claudeAdapter } from './claude.js';
 import { clineAdapter } from './cline.js';
 import { codexAdapter } from './codex.js';
 import { commandCodeAdapter } from './commandcode.js';
+import { continueAdapter } from './continue.js';
 import { copilotAdapter } from './copilot.js';
 import { cursorAdapter } from './cursor.js';
 import { deepseekAdapter } from './deepseek.js';
 import { devinAdapter } from './devin.js';
 import { geminiAdapter } from './gemini.js';
 import { grokAdapter } from './grok.js';
+import { junieAdapter } from './junie.js';
+import { kiloAdapter } from './kilo.js';
+import { kiroAdapter } from './kiro.js';
+import { museAdapter } from './muse.js';
 import { opencodeAdapter } from './opencode.js';
+import { piAdapter } from './pi.js';
+import { qwenAdapter } from './qwen.js';
 import { rooCodeAdapter } from './roocode.js';
 import { t3codeAdapter } from './t3code.js';
+import { traeAdapter } from './trae.js';
+import { warpAdapter } from './warp.js';
+import { zedAdapter } from './zed.js';
 import type { AgentAdapter } from './types.js';
 
 export const AGENT_IDS = [
@@ -29,6 +41,18 @@ export const AGENT_IDS = [
   'cline',
   'roocode',
   'deepseek',
+  'kiro',
+  'pi',
+  'muse',
+  'zed',
+  'warp',
+  'amp',
+  'qwen',
+  'trae',
+  'augment',
+  'kilo',
+  'junie',
+  'continue',
 ] as const;
 
 export const ADAPTERS: AgentAdapter[] = [
@@ -46,6 +70,18 @@ export const ADAPTERS: AgentAdapter[] = [
   clineAdapter,
   rooCodeAdapter,
   deepseekAdapter,
+  kiroAdapter,
+  piAdapter,
+  museAdapter,
+  zedAdapter,
+  warpAdapter,
+  ampAdapter,
+  qwenAdapter,
+  traeAdapter,
+  augmentAdapter,
+  kiloAdapter,
+  junieAdapter,
+  continueAdapter,
 ];
 
 export function getAdapter(id: string): AgentAdapter | undefined {
@@ -66,3 +102,15 @@ export { devinAdapter } from './devin.js';
 export { clineAdapter } from './cline.js';
 export { rooCodeAdapter } from './roocode.js';
 export { deepseekAdapter } from './deepseek.js';
+export { kiroAdapter } from './kiro.js';
+export { piAdapter } from './pi.js';
+export { museAdapter } from './muse.js';
+export { zedAdapter } from './zed.js';
+export { warpAdapter } from './warp.js';
+export { ampAdapter } from './amp.js';
+export { qwenAdapter } from './qwen.js';
+export { traeAdapter } from './trae.js';
+export { augmentAdapter } from './augment.js';
+export { kiloAdapter } from './kilo.js';
+export { junieAdapter } from './junie.js';
+export { continueAdapter } from './continue.js';

@@ -176,9 +176,9 @@ function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boole
       const re = new RegExp(`^\\s*\\[mcp_servers\\.${entryId.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\]`, 'm');
       return re.test(raw);
     }
-    if (agentId === 'opencode') {
-      // OpenCode uses mcp.servers (V2), not mcpServers. JSON.parse also
-      // refuses JSONC-with-comments files, matching the adapter's behavior.
+    if (agentId === 'opencode' || agentId === 'kilo') {
+      // OpenCode/Kilo use mcp.servers (V2), not mcpServers. JSON.parse also
+      // refuses JSONC-with-comments files, matching the adapters' behavior.
       const adapter = getAdapter(agentId)!;
       const path = adapter.mcpConfigPath(ctx);
       if (path === null) return false;
@@ -188,6 +188,28 @@ function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boole
       if (!isPlainObject(parsed)) return false;
       const mcpSection = parsed['mcp'];
       const servers = isPlainObject(mcpSection) ? mcpSection['servers'] : undefined;
+      return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
+    }
+    if (agentId === 'zed') {
+      // Zed keeps MCP servers under the top-level `context_servers` key.
+      const adapter = getAdapter(agentId)!;
+      const path = adapter.mcpConfigPath(ctx);
+      if (path === null) return false;
+      const raw = text(path);
+      if (raw === null) return false;
+      const parsed = JSON.parse(raw) as unknown;
+      const servers = isPlainObject(parsed) ? parsed['context_servers'] : undefined;
+      return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
+    }
+    if (agentId === 'amp') {
+      // Amp nests the server map under the literal top-level key "amp.mcpServers".
+      const adapter = getAdapter(agentId)!;
+      const path = adapter.mcpConfigPath(ctx);
+      if (path === null) return false;
+      const raw = text(path);
+      if (raw === null) return false;
+      const parsed = JSON.parse(raw) as unknown;
+      const servers = isPlainObject(parsed) ? parsed['amp.mcpServers'] : undefined;
       return isPlainObject(servers) && Object.prototype.hasOwnProperty.call(servers, entryId);
     }
     if (agentId === 't3code') {
@@ -392,8 +414,11 @@ async function checkMcp(
   // (e.g. Cline has no project-scope MCP file). That is "not applicable",
   // not a failure: report L1 as configured-by-design so a successful init
   // does not fail doctor.
-  if (configPath === null && agentId === 'cline' && ctx.scope === 'project') {
-    detail.push('L1: n/a (Cline has no project-scope MCP file; use user scope)');
+  if (
+    configPath === null &&
+    ((agentId === 'cline' && ctx.scope === 'project') || (agentId === 'muse' && ctx.scope === 'project'))
+  ) {
+    detail.push(`L1: n/a (${adapter.displayName} has no MCP file for scope "${ctx.scope}"); use another scope`);
     return {
       agentId,
       entryId: entry.id,
@@ -401,7 +426,7 @@ async function checkMcp(
       level1ConfigExists: true,
       level2Valid: null,
       level3RuntimeOk: null,
-      level3Detail: 'not applicable at project scope',
+      level3Detail: 'not applicable at this scope',
       level4Auth: 'unknown',
       detail,
     };
