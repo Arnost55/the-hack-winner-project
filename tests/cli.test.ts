@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { checkFetchedSkillFiles } from '../src/cli/cli.js';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const distCli = join(root, 'dist', 'cli', 'index.js');
@@ -84,6 +85,51 @@ afterEach(() => {
       // best effort cleanup
     }
   }
+});
+
+describe('checkFetchedSkillFiles', () => {
+  const skillMd = (name: string): { relativePath: string; content: string }[] => [
+    {
+      relativePath: 'SKILL.md',
+      content: `---\nname: ${name}\ndescription: A demo skill for tests\n---\n\n# Demo\n`,
+    },
+  ];
+
+  it('warns (does not throw) when a GitHub skill name differs from its upstream directory', () => {
+    // Mirrors the production bug: vercel-labs ships skills/react-best-practices
+    // whose frontmatter name is vercel-react-best-practices.
+    const warnings = checkFetchedSkillFiles(
+      { id: 'react-best-practices', upstream: { kind: 'github', path: 'skills/react-best-practices' } },
+      skillMd('vercel-react-best-practices'),
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('react-best-practices');
+    expect(warnings[0]).toContain('vercel-react-best-practices');
+  });
+
+  it('returns no warnings for a GitHub skill whose name matches its directory', () => {
+    const warnings = checkFetchedSkillFiles(
+      { id: 'frontend-design', upstream: { kind: 'github', path: 'skills/frontend-design' } },
+      skillMd('frontend-design'),
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  it('still throws on other GitHub frontmatter errors', () => {
+    const files = [{ relativePath: 'SKILL.md', content: '---\nname: demo\n---\n# Demo\n' }];
+    expect(() =>
+      checkFetchedSkillFiles({ id: 'x', upstream: { kind: 'github', path: 'skills/x' } }, files),
+    ).toThrow(/description is required/);
+  });
+
+  it('keeps local skills strict about the directory name', () => {
+    expect(() =>
+      checkFetchedSkillFiles(
+        { id: 'scope-to-demo', upstream: { kind: 'local', path: 'skills/scope-to-demo' } },
+        skillMd('something-else'),
+      ),
+    ).toThrow(/name must match the skill directory/);
+  });
 });
 
 describe('hackkit CLI', () => {

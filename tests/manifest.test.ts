@@ -41,6 +41,28 @@ describe('manifest serialization', () => {
     expect(parsed).toEqual(MANIFEST);
   });
 
+  it('round-trips multiple presets and still reads the legacy single preset', () => {
+    const multi: ManifestData = {
+      ...MANIFEST,
+      preset: undefined,
+      presets: ['hackathon-core', 'full-stack-web'],
+    };
+    const parsed = parseManifest(JSON.parse(serializeManifest(multi)) as unknown);
+    expect(parsed.presets).toEqual(['hackathon-core', 'full-stack-web']);
+
+    const legacy = parseManifest({
+      schemaVersion: 1,
+      scope: 'project',
+      agents: [],
+      skills: [],
+      mcpServers: [],
+      preset: 'design-heavy',
+      createdAt: MANIFEST.createdAt,
+    });
+    expect(legacy.preset).toBe('design-heavy');
+    expect(legacy.presets).toBeUndefined();
+  });
+
   it('lock round-trips through serialize/parse', () => {
     const parsed = parseLock(JSON.parse(serializeLock(LOCK)) as unknown);
     expect(parsed).toEqual(LOCK);

@@ -1,3 +1,5 @@
+import { CATALOG } from './catalog.js';
+
 export interface Preset {
   id: string;
   name: string;
@@ -7,7 +9,27 @@ export interface Preset {
   notes: string[];
 }
 
+/** Preset preselected in the interactive picker: process knowledge that fits any stack. */
+export const DEFAULT_PRESET_ID = 'hackathon-core';
+
 export const PRESETS: Record<string, Preset> = {
+  [DEFAULT_PRESET_ID]: {
+    id: DEFAULT_PRESET_ID,
+    name: 'Hackathon Core',
+    description:
+      'Hackathon process knowledge that works with any stack: rules audit, demo scoping, demo reliability and pitch/submission.',
+    skillIds: [
+      'hackathon-rules-audit',
+      'scope-to-demo',
+      'demo-reliability',
+      'pitch-and-submission',
+      'sponsor-proof',
+    ],
+    mcpIds: [],
+    notes: [
+      'Suggestion only: it can be combined with any stack preset (or trimmed item by item in the skill checklist).',
+    ],
+  },
   'full-stack-web': {
     id: 'full-stack-web',
     name: 'Full-Stack Web',
@@ -35,11 +57,11 @@ export const PRESETS: Record<string, Preset> = {
   'research-rag': {
     id: 'research-rag',
     name: 'Research / RAG',
-    description: 'Web testing skill plus docs and web-crawl MCP servers for research and RAG building.',
+    description: 'Web testing skill plus documentation lookup for research and RAG building.',
     skillIds: ['webapp-testing'],
-    mcpIds: ['context7', 'firecrawl'],
+    mcpIds: ['context7'],
     notes: [
-      'Firecrawl: OAuth, or FIRECRAWL_API_KEY; keyless endpoint is limited (see catalog guidance).',
+      'Firecrawl is opt-in: add it with --mcp firecrawl (OAuth, or FIRECRAWL_API_KEY). Its hosted tool surface is much larger than Context7\'s (directional ~32k vs ~2k tokens in the review\'s measurements - an estimate from published figures, not a measurement we made), so it is left out of the default preset.',
       'webapp-testing skill may need python3 for its helper scripts.',
     ],
   },
@@ -58,4 +80,89 @@ export const PRESETS: Record<string, Preset> = {
 
 export function getPreset(id: string): Preset | undefined {
   return PRESETS[id];
+}
+
+export interface McpConflict {
+  /** Id kept: the one earlier in catalog order. */
+  kept: string;
+  /** Id dropped from the selection. */
+  dropped: string;
+  reason: string;
+}
+
+/**
+ * Drop overlapping MCP servers from a selection, keeping the one that appears
+ * first in the catalog. Overlap is declared by `conflictsWith` (e.g. Playwright
+ * and Chrome DevTools expose the same browser tools, which degrades tool
+ * selection). Callers warn about each conflict; this never throws.
+ */
+export function findMcpConflicts(selectedIds: string[]): McpConflict[] {
+  const order = new Map(CATALOG.mcpServers.map((m, i) => [m.id, i]));
+  const byId = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
+  const selected = new Set(selectedIds);
+  const conflicts: McpConflict[] = [];
+  const dropped = new Set<string>();
+  for (const id of selectedIds) {
+    const entry = byId.get(id);
+    if (!entry || dropped.has(id)) continue;
+    // Only real catalog entries can conflict: an id that is not in the catalog
+    // (e.g. `--mcp` naming a server that does not exist yet) is validated
+    // separately by the CLI and is never silently dropped here.
+    for (const other of entry.conflictsWith) {
+      if (!byId.has(other) || !selected.has(other) || dropped.has(other)) continue;
+      const [kept, gone] =
+        (order.get(id) ?? 0) <= (order.get(other) ?? 0) ? [id, other] : [other, id];
+      dropped.add(gone);
+      conflicts.push({
+        kept,
+        dropped: gone,
+        reason: `"${kept}" and "${gone}" expose overlapping tools; keeping "${kept}" (first in catalog order) to avoid degraded tool selection`,
+      });
+    }
+  }
+  return conflicts;
+}
+
+export interface ResolvedPresets {
+  /** Preset ids in first-seen order, deduplicated. */
+  presetIds: string[];
+  /** Union of the presets' skill ids, deduplicated, order-preserving. */
+  skillIds: string[];
+  /** Union of the presets' MCP ids, deduplicated, order-preserving. */
+  mcpIds: string[];
+}
+
+/**
+ * Expand one or more preset ids into a single selection. Presets are meant to
+ * be combined (e.g. `hackathon-core` with any stack preset), so ids are
+ * unioned rather than replaced. Throws on an unknown preset id.
+ */
+export function resolvePresetIds(ids: string[]): ResolvedPresets {
+  const presetIds: string[] = [];
+  const skillIds: string[] = [];
+  const mcpIds: string[] = [];
+  const seenPresets = new Set<string>();
+  const seenSkills = new Set<string>();
+  const seenMcp = new Set<string>();
+  for (const id of ids) {
+    const preset = PRESETS[id];
+    if (!preset) {
+      throw new Error(`Unknown preset "${id}". Valid presets: ${Object.keys(PRESETS).join(', ')}.`);
+    }
+    if (!seenPresets.has(id)) {
+      seenPresets.add(id);
+      presetIds.push(id);
+    }
+    for (const skillId of preset.skillIds) {
+      if (seenSkills.has(skillId)) continue;
+      seenSkills.add(skillId);
+      skillIds.push(skillId);
+    }
+    for (const mcpId of preset.mcpIds) {
+      if (seenMcp.has(mcpId)) continue;
+      seenMcp.add(mcpId);
+      mcpIds.push(mcpId);
+    }
+  }
+  return { presetIds, skillIds, mcpIds };
 }

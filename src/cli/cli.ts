@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOG } from '../catalog/catalog.js';
-import { getPreset } from '../catalog/presets.js';
+import { PRESETS, findMcpConflicts, resolvePresetIds } from '../catalog/presets.js';
 import { ADAPTERS, getAdapter, AGENT_IDS } from '../adapters/registry.js';
 import type { InstallContext, Scope } from '../adapters/types.js';
 import {
@@ -24,7 +24,7 @@ import {
   fetchGitHubSkillFiles,
   fetchLocalSkillFiles,
 } from '../installers/skill-installer.js';
-import { validateSkillFiles } from '../skills/validation.js';
+import { parseSkillFrontmatter, validateSkillFiles } from '../skills/validation.js';
 import { redactSecrets } from '../security/redact.js';
 import { bold, dim, green, printOk, printWarn, yellow } from './format.js';
 import {
@@ -32,11 +32,12 @@ import {
   askAgents,
   askConfirm,
   askMcpServers,
+  askPresets,
   askScope,
   askSkills,
   type DetectedAgentInfo,
 } from './interactive.js';
-import { runDoctor } from './doctor.js';
+import { DEFAULT_TOKEN_BUDGET, recordToolsListBaselines, runDoctor } from './doctor.js';
 
 export { CancelledError };
 
@@ -86,6 +87,8 @@ interface SharedOpts {
   installedOnly?: boolean;
   live?: boolean;
   timeout?: string;
+  tokenBudget?: string;
+  record?: boolean;
 }
 
 function addSharedOptions(cmd: Command): Command {
@@ -96,7 +99,7 @@ function addSharedOptions(cmd: Command): Command {
     .option('--agents <csv>', 'comma-separated agent ids')
     .option('--skills <csv>', 'comma-separated skill ids')
     .option('--mcp <csv>', 'comma-separated MCP server ids')
-    .option('--preset <id>', 'apply a preset bundle')
+    .option('--preset <ids>', 'apply one or more preset bundles (comma-separated, combinable)')
     .option('--home <dir>', 'home directory override')
     .option('--project-root <dir>', 'project root override')
     .option('--no-color', 'disable colored output');
@@ -234,7 +237,8 @@ interface Selection {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
-  preset?: string;
+  /** Selected preset ids, in selection order (may combine a hackathon and a stack preset). */
+  presets?: string[];
 }
 
 function validateAgentsUnknown(agentIds: string[]): void {
@@ -311,6 +315,9 @@ function splitPlan(plan: Plan): { apply: Plan; warnings: string[] } {
 function printPlan(plan: Plan, sel: Selection, homeDir: string, projectRoot: string): void {
   const out: string[] = [];
   out.push(bold(`Plan — scope: ${sel.scope}, agents: ${sel.agents.join(', ') || '(none)'}`));
+  if (sel.presets && sel.presets.length > 0) {
+    out.push(`Presets: ${sel.presets.join(', ')}`);
+  }
   const writes = plan.actions.filter((a) => a.type === 'write-file');
   const deletes = plan.actions.filter((a) => a.type === 'delete-dir' || a.type === 'delete-file');
   const commands = plan.actions.filter((a) => a.type === 'run-command');
@@ -379,13 +386,45 @@ async function enforceConsent(
   return { dryRun: false };
 }
 
+/**
+ * Validate the fetched files of one catalog skill. Local skills are strict
+ * (the frontmatter name must match the directory). GitHub skills are upstream
+ * code we do not own: a name/directory mismatch is returned as a warning, while
+ * every other frontmatter error still throws. Returns warnings to display.
+ */
+export function checkFetchedSkillFiles(
+  entry: { id: string; upstream: { kind: 'github' | 'local'; path: string } },
+  files: Array<{ relativePath: string; content: string }>,
+): string[] {
+  const expectedName = entry.upstream.path.split('/').filter(Boolean).pop();
+  if (entry.upstream.kind === 'local') {
+    validateSkillFiles(files, { expectedName });
+    return [];
+  }
+  const skillMd = files.find((f) => f.relativePath === 'SKILL.md');
+  if (!skillMd) throw new Error('Skill is missing SKILL.md at its root');
+  const result = parseSkillFrontmatter(skillMd.content);
+  if (!result.ok) {
+    throw new Error(
+      ['SKILL.md frontmatter is invalid:', ...result.errors.map((e) => `  - ${e}`)].join('\n'),
+    );
+  }
+  const actualName = result.frontmatter?.name;
+  if (expectedName !== undefined && actualName !== undefined && actualName !== expectedName) {
+    return [
+      `${entry.id}: upstream SKILL.md name ${JSON.stringify(actualName)} does not match its directory ${JSON.stringify(expectedName)}; installing anyway.`,
+    ];
+  }
+  return [];
+}
+
 async function fetchSkillFiles(entryId: string): Promise<Array<{ relativePath: string; content: string }>> {
   const entry = CATALOG.skills.find((s) => s.id === entryId)!;
   const files =
     entry.upstream.kind === 'github'
       ? await fetchGitHubSkillFiles(entry, fetch)
       : await fetchLocalSkillFiles(entry, findPackageRoot());
-  validateSkillFiles(files, { expectedName: entry.upstream.path.split('/').filter(Boolean).pop() });
+  for (const warning of checkFetchedSkillFiles(entry, files)) printWarn(warning);
   return files;
 }
 
@@ -465,7 +504,7 @@ async function writeManifestAndLock(args: {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
-  preset?: string;
+  presets?: string[];
   skillRevisions: Map<string, string>;
   localSkillIds: Set<string>;
 }): Promise<{ manifest: ManifestData; lock: LockData }> {
@@ -474,13 +513,19 @@ async function writeManifestAndLock(args: {
   const existingLock = await loadLockFromDir(dir);
   const now = new Date().toISOString();
 
+  const nextPresets =
+    args.presets !== undefined
+      ? [...new Set([...(existingManifest?.presets ?? []), ...args.presets])]
+      : existingManifest?.presets;
+
   const manifest: ManifestData = {
     schemaVersion: 1,
     scope: args.scope,
     agents: dedupeSorted([...new Set([...(existingManifest?.agents ?? []), ...args.agents])]),
     skills: dedupeSorted([...new Set([...(existingManifest?.skills ?? []), ...args.skillIds])]),
     mcpServers: dedupeSorted([...new Set([...(existingManifest?.mcpServers ?? []), ...args.mcpIds])]),
-    ...(args.preset ?? existingManifest?.preset ? { preset: args.preset ?? existingManifest?.preset } : {}),
+    // Legacy single `preset` is still read but no longer written; `presets` is.
+    ...(nextPresets && nextPresets.length > 0 ? { presets: nextPresets } : {}),
     createdAt: existingManifest?.createdAt ?? now,
   };
 
@@ -543,13 +588,19 @@ async function resolveInstallSelection(
   const projectRoot = resolveProjectRoot(opts);
   const interactive = isInteractive(opts);
 
-  let preset: string | undefined = opts.preset;
-  let presetObj = preset ? getPreset(preset) : undefined;
-  if (preset && !presetObj) {
-    throw new CliError(
-      `Unknown preset "${preset}". Valid presets: ${Object.keys(presetObj ?? {}).length ? '' : 'full-stack-web, ai-agents, research-rag, design-heavy'}.`,
-      2,
-    );
+  // --preset accepts CSV: presets combine (e.g. hackathon-core,full-stack-web)
+  // and their skill/MCP lists are unioned, deduped and order-preserving.
+  let presetIds: string[] | undefined =
+    opts.preset !== undefined ? parseCsv(opts.preset) : undefined;
+  if (presetIds !== undefined && presetIds.length === 0) presetIds = undefined;
+  if (presetIds !== undefined) {
+    const unknown = presetIds.filter((id) => !PRESETS[id]);
+    if (unknown.length > 0) {
+      throw new CliError(
+        `Unknown preset(s): ${unknown.join(', ')}. Valid presets: ${Object.keys(PRESETS).join(', ')}.`,
+        2,
+      );
+    }
   }
 
   let scope: Scope | undefined;
@@ -565,9 +616,14 @@ async function resolveInstallSelection(
   let mcpIds: string[] | undefined = opts.mcp !== undefined ? parseCsv(opts.mcp) : undefined;
 
   // Preset expansion: explicit --skills/--mcp replace (not union) the preset list for that kind.
-  if (presetObj) {
-    if (skillIds === undefined) skillIds = [...presetObj.skillIds];
-    if (mcpIds === undefined) mcpIds = [...presetObj.mcpIds];
+  const hasPresets = presetIds !== undefined && presetIds.length > 0;
+  if (hasPresets) {
+    const resolved = resolvePresetIds(presetIds!);
+    presetIds = resolved.presetIds;
+    if (skillIds === undefined) skillIds = resolved.skillIds;
+    if (mcpIds === undefined) mcpIds = resolved.mcpIds;
+  } else {
+    presetIds = undefined;
   }
 
   let existingManifest: ManifestData | null = null;
@@ -577,10 +633,10 @@ async function resolveInstallSelection(
     if (existingManifest) {
       if (scope === undefined) scope = existingManifest.scope;
       if (agentIds === undefined) agentIds = [...existingManifest.agents];
-      if (skillIds === undefined && opts.skills === undefined && !presetObj) {
+      if (skillIds === undefined && opts.skills === undefined && !hasPresets) {
         skillIds = [...existingManifest.skills];
       }
-      if (mcpIds === undefined && opts.mcp === undefined && !presetObj) {
+      if (mcpIds === undefined && opts.mcp === undefined && !hasPresets) {
         mcpIds = [...existingManifest.mcpServers];
       }
     }
@@ -599,8 +655,8 @@ async function resolveInstallSelection(
         }
       }
       if (agentIds === undefined && agentsFromState.length > 0) agentIds = agentsFromState;
-      if (skillIds === undefined && opts.skills === undefined && !presetObj) skillIds = [...skillSet];
-      if (mcpIds === undefined && opts.mcp === undefined && !presetObj) mcpIds = [...mcpSet];
+      if (skillIds === undefined && opts.skills === undefined && !hasPresets) skillIds = [...skillSet];
+      if (mcpIds === undefined && opts.mcp === undefined && !hasPresets) mcpIds = [...mcpSet];
     } catch {
       // no state: fall through to flags/prompts
     }
@@ -615,19 +671,26 @@ async function resolveInstallSelection(
       agentIds = await askAgents(detected);
     }
     const installed = await collectInstalled(homeDir, projectRoot, agentIds ?? []);
+    // Presets are suggestions: pick them first, then seed (never lock) the
+    // skill/MCP checkboxes from their union so the user can still uncheck items.
+    if (opts.preset === undefined && mode === 'init') {
+      presetIds = await askPresets(Object.values(PRESETS));
+    }
+    if (presetIds !== undefined && presetIds.length > 0) {
+      const resolved = resolvePresetIds(presetIds);
+      presetIds = resolved.presetIds;
+      if (opts.skills === undefined) skillIds = resolved.skillIds;
+      if (opts.mcp === undefined) mcpIds = resolved.mcpIds;
+    }
     const presetSeedSkills = new Set(skillIds ?? []);
     const presetSeedMcp = new Set(mcpIds ?? []);
-    if (opts.skills === undefined && !presetObj && mode === 'init') {
-      skillIds = await askSkills(CATALOG.skills, new Set<string>());
-    } else if (opts.skills === undefined && presetObj && skillIds !== undefined) {
+    if (opts.skills === undefined && mode === 'init') {
       skillIds = await askSkills(CATALOG.skills, presetSeedSkills);
     } else if (opts.skills === undefined && mode === 'add') {
       const seed = new Set<string>([...(skillIds ?? []), ...installed.skills]);
       skillIds = await askSkills(CATALOG.skills, seed);
     }
-    if (opts.mcp === undefined && !presetObj && mode === 'init') {
-      mcpIds = await askMcpServers(CATALOG.mcpServers, new Set<string>());
-    } else if (opts.mcp === undefined && presetObj && mcpIds !== undefined) {
+    if (opts.mcp === undefined && mode === 'init') {
       mcpIds = await askMcpServers(CATALOG.mcpServers, presetSeedMcp);
     } else if (opts.mcp === undefined && mode === 'add') {
       const seed = new Set<string>([...(mcpIds ?? []), ...installed.mcpServers]);
@@ -674,6 +737,13 @@ async function resolveInstallSelection(
   validateCatalogIds('skill', finalSkills);
   validateCatalogIds('mcp', finalMcp);
 
+  const conflicts = findMcpConflicts(finalMcp);
+  for (const c of conflicts) {
+    printWarn(c.reason);
+    const index = finalMcp.indexOf(c.dropped);
+    if (index !== -1) finalMcp.splice(index, 1);
+  }
+
   const roadmap = finalMcp.filter((id) => {
     const e = CATALOG.mcpServers.find((m) => m.id === id);
     return e?.install.kind === 'roadmap';
@@ -687,7 +757,7 @@ async function resolveInstallSelection(
     );
   }
 
-  return { scope: scope!, agents: finalAgents, skillIds: finalSkills, mcpIds: finalMcp, preset };
+  return { scope: scope!, agents: finalAgents, skillIds: finalSkills, mcpIds: finalMcp, presets: presetIds };
 }
 
 async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void> {
@@ -730,7 +800,7 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
     agents: sel.agents,
     skillIds: sel.skillIds,
     mcpIds: sel.mcpIds,
-    preset: sel.preset,
+    presets: sel.presets,
     skillRevisions,
     localSkillIds,
   });
@@ -846,6 +916,18 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
     timeoutMs = parsed;
   }
 
+  let tokenBudget = DEFAULT_TOKEN_BUDGET;
+  if (opts.tokenBudget !== undefined) {
+    const parsed = Number.parseInt(opts.tokenBudget, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      throw new CliError(`Invalid --token-budget "${opts.tokenBudget}". Expected a positive integer.`, 2);
+    }
+    tokenBudget = parsed;
+  }
+  if (opts.record && !opts.live) {
+    throw new CliError('--record requires --live (a baseline is only written from a real tools/list).', 2);
+  }
+
   // Machine-local state feeds L5 drift; an unreadable/corrupt state file is
   // reported as no baseline rather than aborting doctor.
   let state: ManagedState | null = null;
@@ -855,6 +937,7 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
     state = null;
   }
 
+  const lockDir = manifestDirFor(scope, homeDir, projectRoot);
   const reports = await runDoctor({
     homeDir,
     projectRoot,
@@ -867,6 +950,17 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
     lockEntries: loaded.lock?.entries ?? {},
     state,
   });
+
+  if (opts.record) {
+    const { recorded, skipped } = await recordToolsListBaselines(join(lockDir, LOCK_FILENAME), reports);
+    if (recorded.length > 0) printOk(`Recorded tools/list baseline for: ${recorded.join(', ')}`);
+    if (recorded.length === 0 && skipped.length === 0) {
+      printWarn('Nothing recorded: no live tools/list succeeded (run with --live and check L6 first).');
+    }
+    if (skipped.length > 0) {
+      printWarn(`Skipped (not in hackkit.lock.json or lock unreadable): ${skipped.join(', ')}`);
+    }
+  }
 
   let anyFail = false;
   const byAgent = new Map<string, typeof reports>();
@@ -902,6 +996,11 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
       }
       printOk(`    config generated by hackkit: ${r.configGenerated === true ? 'yes' : 'no'}`);
       printOk('    safe probe: not performed (read-only; tools are never invoked)');
+      if (r.tokenEstimate) {
+        printOk(
+          `    tools: ${r.tokenEstimate.toolCount} declared, ~${r.tokenEstimate.tokens} tokens (ESTIMATE: ${r.tokenEstimate.chars} chars / 4; not a tokenizer measurement)`,
+        );
+      }
       const staticallyOk =
         r.level1ConfigExists && r.level2Valid !== false && r.level3RuntimeOk !== false;
       if (staticallyOk) {
@@ -920,6 +1019,32 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
   if (reports.length === 0) {
     printOk('No entries to check.');
   }
+
+  // Per-server estimates are per agent; the budget applies to one selection,
+  // so only the first agent's figures are summed (they repeat per agent).
+  const firstAgent = reports[0]?.agentId;
+  const estimates = reports
+    .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
+    .map((r) => r.tokenEstimate!.tokens)
+    .sort((a, b) => b - a);
+  if (estimates.length > 0) {
+    const total = estimates.reduce((sum, n) => sum + n, 0);
+    printOk(
+      `Estimated tool tokens for this selection: ~${total} (ESTIMATE: chars/4 across ${estimates.length} server(s); not a tokenizer measurement)`,
+    );
+    if (total > tokenBudget) {
+      const perServer = reports
+        .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
+        .sort((a, b) => b.tokenEstimate!.tokens - a.tokenEstimate!.tokens)
+        .map((r) => `${r.entryId} (~${r.tokenEstimate!.tokens})`);
+      printWarn(
+        `Estimated tool tokens ~${total} exceed the budget ${tokenBudget}. Largest: ${perServer.join(', ')}. Drop the largest server or raise --token-budget.`,
+      );
+    }
+  } else if (opts.live) {
+    printOk('Estimated tool tokens: unavailable (no tools/list succeeded).');
+  }
+
   process.exitCode = anyFail ? 1 : 0;
 }
 
@@ -1136,7 +1261,9 @@ async function runRemove(opts: SharedOpts): Promise<void> {
     agents: existingManifest?.agents ?? agents,
     skills: remainingSkills,
     mcpServers: remainingMcp,
-    ...(existingManifest?.preset ? { preset: existingManifest.preset } : {}),
+    ...(existingManifest?.presets && existingManifest.presets.length > 0
+      ? { presets: existingManifest.presets }
+      : {}),
     createdAt: existingManifest?.createdAt ?? now,
   };
   const entries: Record<string, { kind: 'skill' | 'mcp'; revision?: string; local?: boolean }> = {
@@ -1222,6 +1349,12 @@ export function buildProgram(): Command {
   addSharedOptions(doctor)
     .option('--live', 'run live MCP handshakes (initialize + tools/list)')
     .option('--timeout <ms>', 'handshake timeout in milliseconds', parseTimeoutValue)
+    .option(
+      '--token-budget <n>',
+      'warn when the estimated tool tokens exceed this (default: 40000)',
+      parseTimeoutValue,
+    )
+    .option('--record', 'with --live: record each tools/list hash in hackkit.lock.json as the drift baseline')
     .action(async () => {
       await runDoctorCommand(mergedOpts(program, doctor));
     });

@@ -5,14 +5,29 @@ import { CATALOG } from '../catalog/catalog.js';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { getAdapter } from '../adapters/registry.js';
 import type { InstallContext } from '../adapters/types.js';
+import { parseLock, serializeLock, type LockData } from '../manifest/manifest.js';
 import type { LockEntry } from '../manifest/schema.js';
 import type { ManagedState } from '../manifest/state.js';
-import { hashFileIfExists } from '../planner/plan.js';
+import { atomicWrite, hashFileIfExists, sha256Text } from '../planner/plan.js';
 import { redactSecrets } from '../security/redact.js';
 import { parseSkillFrontmatter } from '../skills/validation.js';
 
 /** L5 outcome: on-disk content vs the machine-local baseline recorded at install time. */
 export type DriftLevel = 'match' | 'drift' | 'no-baseline' | 'n/a';
+
+/**
+ * Token figure reported for a server's tools/list. It is an ESTIMATE derived
+ * from characters/4 of the returned tool definitions, not a tokenizer
+ * measurement.
+ */
+export interface ToolTokenEstimate {
+  entryId: string;
+  /** Math.ceil(JSON.stringify(tools).length / 4) over the returned tools array. */
+  tokens: number;
+  /** JSON.stringify(tools).length, the character count the estimate came from. */
+  chars: number;
+  toolCount: number;
+}
 
 export interface DoctorEntryReport {
   agentId: string;
@@ -23,10 +38,19 @@ export interface DoctorEntryReport {
   level3RuntimeOk: boolean | null;
   level3Detail: string;
   level4Auth: 'complete' | 'action-required' | 'not-required' | 'unknown';
-  /** L5: on-disk hashes vs state.json (skills). MCP drift (tools/list) is not implemented yet. */
+  /** L5: on-disk hashes vs state.json (skills) or tools/list vs the lock baseline (MCP). */
   level5Drift?: DriftLevel;
   /** L6: live MCP handshake (initialize + tools/list); opt-in via --live. */
   level6Handshake?: 'passed' | 'failed' | 'skipped';
+  /**
+   * Token ESTIMATE (chars/4) for this server's tools/list, only when the
+   * handshake actually returned a tools array.
+   */
+  tokenEstimate?: ToolTokenEstimate;
+  /** sha256 of the stable tools/list JSON, only when the handshake succeeded. */
+  toolsListHash?: string;
+  /** True when `--record` wrote this entry's tools/list baseline into the lock. */
+  toolsListRecorded?: boolean;
   /** True when hackkit.lock.json records this entry id (hackkit generated the config). */
   configGenerated?: boolean;
   /** doctor never invokes any tool, so this is always 'not-performed'. */
@@ -43,13 +67,22 @@ export interface DoctorOptions {
   mcpIds: string[];
   live: boolean;
   timeoutMs?: number;
-  /** Entries from hackkit.lock.json keyed by entry id; drives `configGenerated`. */
+  /**
+   * When true (only meaningful with live), record each successful tools/list
+   * hash into the lock file at lockPath. Never runs without a live handshake.
+   */
+  record?: boolean;
+  /** Absolute path of the lock file `--record` writes (project or user dir). */
+  lockPath?: string;
+  /** Entries from hackkit.lock.json keyed by entry id; drives `configGenerated` and L5 drift. */
   lockEntries?: Record<string, LockEntry>;
   /** Machine-local managed state (<home>/.hackkit/state.json); drives L5 drift. */
   state?: ManagedState | null;
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
+/** Default --token-budget: a warn threshold for the selection's estimated tool tokens. */
+export const DEFAULT_TOKEN_BUDGET = 40000;
 const PROTOCOL_VERSION = '2024-11-05';
 
 function truncate(s: string, max = 300): string {
@@ -309,6 +342,40 @@ function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boole
 interface HandshakeResult {
   passed: boolean;
   detail: string;
+  /**
+   * The tools array exactly as the server returned it, kept only when the
+   * handshake passed. Never populated on failure: no tools means no estimate
+   * and no hash.
+   */
+  tools?: unknown[];
+}
+
+/**
+ * Token ESTIMATE for a tools array: ceil(chars/4) of its JSON encoding.
+ * This is a rough heuristic (~4 characters per token), NOT a tokenizer
+ * measurement, and it is derived only from what the server returned.
+ */
+export function estimateToolTokens(tools: unknown[]): { tokens: number; chars: number } {
+  const chars = JSON.stringify(tools).length;
+  return { tokens: Math.ceil(chars / 4), chars };
+}
+
+/**
+ * Stable digest of a tools/list for drift detection: tools sorted by name and
+ * each reduced to { name, description, inputSchema }, so cosmetic reordering or
+ * unrelated fields do not change the hash while any change to a tool's name,
+ * description or input schema does.
+ */
+export function hashToolsList(tools: unknown[]): string {
+  const reduced = tools
+    .filter(isPlainObject)
+    .map((t) => ({
+      name: typeof t['name'] === 'string' ? t['name'] : '',
+      description: typeof t['description'] === 'string' ? t['description'] : null,
+      inputSchema: t['inputSchema'] ?? null,
+    }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return sha256Text(JSON.stringify(reduced));
 }
 
 function initializeParams(): Record<string, unknown> {
@@ -365,6 +432,7 @@ function runStdioHandshake(entry: McpEntry, timeoutMs: number): Promise<Handshak
     let settled = false;
     let buffer = '';
     let stage: 'init' | 'list' | 'done' = 'init';
+    let tools: unknown[] | undefined;
     const finish = (passed: boolean, detail: string) => {
       if (settled) return;
       settled = true;
@@ -379,7 +447,9 @@ function runStdioHandshake(entry: McpEntry, timeoutMs: number): Promise<Handshak
       } catch {
         // ignore
       }
-      resolve({ passed, detail: truncate(detail) });
+      // Tools are only kept for a passing handshake; a failed one reports the
+      // failure detail and nothing that could be mistaken for a listing.
+      resolve(passed && tools ? { passed, detail: truncate(detail), tools } : { passed, detail: truncate(detail) });
     };
     const timer = setTimeout(
       () => finish(false, `timed out after ${timeoutMs}ms waiting for tools/list`),
@@ -411,7 +481,7 @@ function runStdioHandshake(entry: McpEntry, timeoutMs: number): Promise<Handshak
           } else if (stage === 'list' && msg['id'] === 2) {
             stage = 'done';
             if (toolsListPassed(msg)) {
-              const tools = (msg['result'] as Record<string, unknown>)['tools'] as unknown[];
+              tools = (msg['result'] as Record<string, unknown>)['tools'] as unknown[];
               finish(true, `initialize + tools/list ok (${tools.length} tool(s))`);
             } else {
               finish(false, 'tools/list response had no tools array');
@@ -450,7 +520,7 @@ async function runHttpHandshake(url: string, timeoutMs: number): Promise<Handsha
     const listMsg = msgs.find((m) => m['id'] === 2) ?? msgs[msgs.length - 1];
     if (toolsListPassed(listMsg)) {
       const tools = (listMsg!['result'] as Record<string, unknown>)['tools'] as unknown[];
-      return { passed: true, detail: `initialize + tools/list ok (${tools.length} tool(s))` };
+      return { passed: true, detail: `initialize + tools/list ok (${tools.length} tool(s))`, tools };
     }
     return { passed: false, detail: 'tools/list response had no tools array' };
   } catch (err) {
@@ -464,12 +534,18 @@ async function runHttpHandshake(url: string, timeoutMs: number): Promise<Handsha
   }
 }
 
+interface McpCheckOptions {
+  live: boolean;
+  timeoutMs: number;
+  /** Baseline entry from the lock, if one was recorded for this server. */
+  lockEntry?: LockEntry;
+}
+
 async function checkMcp(
   ctx: InstallContext,
   agentId: string,
   entry: McpEntry,
-  live: boolean,
-  timeoutMs: number,
+  o: McpCheckOptions,
 ): Promise<DoctorEntryReport> {
   const detail: string[] = [];
   const adapter = getAdapter(agentId)!;
@@ -547,18 +623,21 @@ async function checkMcp(
     detail.push('L4: configuring does not complete authentication');
   }
 
-  // L5 for MCP: comparing a declared tools/list against what the server
-  // actually exposes needs a live listing and is a later phase. Say so
-  // instead of implying the config was verified against reality.
-  detail.push('L5: no baseline (MCP tool-list drift is not recorded yet)');
-
+  // L5 for MCP: drift of the server's declared tools/list against the baseline
+  // recorded by `doctor --live --record`. Without a baseline we say so instead
+  // of implying the config was verified against reality.
+  const baseline = o.lockEntry;
+  let level5: DriftLevel = 'no-baseline';
   let level6: DoctorEntryReport['level6Handshake'];
-  if (live) {
+  let tokenEstimate: ToolTokenEstimate | undefined;
+  let toolsListHash: string | undefined;
+
+  if (o.live) {
     let hs: HandshakeResult;
     if (entry.install.kind === 'stdio') {
-      hs = await runStdioHandshake(entry, timeoutMs);
+      hs = await runStdioHandshake(entry, o.timeoutMs);
     } else if (entry.install.kind === 'remote') {
-      hs = await runHttpHandshake(entry.install.url, timeoutMs);
+      hs = await runHttpHandshake(entry.install.url, o.timeoutMs);
     } else {
       hs = { passed: false, detail: 'roadmap entry cannot be handshaked' };
     }
@@ -567,6 +646,40 @@ async function checkMcp(
     // Even a successful live handshake never upgrades oauth/api-key entries:
     // completing authentication happens in the agent, not here.
     if (hs.passed && method === 'none') level4 = 'not-required';
+
+    // Only a passed handshake carries a tools array, so a failure leaves no
+    // estimate and no hash behind (the failure detail above is kept).
+    if (hs.passed && hs.tools) {
+      const est = estimateToolTokens(hs.tools);
+      tokenEstimate = { entryId: entry.id, tokens: est.tokens, chars: est.chars, toolCount: hs.tools.length };
+      detail.push(
+        `L6 tokens: ~${est.tokens} (ESTIMATE: ${est.chars} chars / 4 of ${hs.tools.length} tool definition(s); not a tokenizer measurement)`,
+      );
+      toolsListHash = hashToolsList(hs.tools);
+      if (baseline?.toolsListHash) {
+        if (baseline.toolsListHash === toolsListHash) {
+          level5 = 'match';
+          detail.push(`L5: tools/list matches baseline recorded ${baseline.recordedAt ?? '(no timestamp)'}`);
+        } else {
+          level5 = 'drift';
+          const oldCount = baseline.toolCount !== undefined ? String(baseline.toolCount) : '?';
+          detail.push(
+            `L5: tools/list changed since ${baseline.recordedAt ?? '(unknown time)'}: ${oldCount} -> ${hs.tools.length} tools`,
+          );
+          detail.push(`L5: baseline hash ${baseline.toolsListHash} != current ${toolsListHash}`);
+        }
+      } else {
+        detail.push('L5: no baseline (record one with `doctor --live --record`)');
+      }
+    } else {
+      detail.push('L5: not compared (handshake did not return a tools array)');
+    }
+  } else {
+    detail.push(
+      baseline?.toolsListHash
+        ? `L5: baseline recorded ${baseline.recordedAt ?? '(no timestamp)'} (${baseline.toolCount ?? '?'} tools); re-run with --live to compare`
+        : 'L5: no baseline (MCP tool-list drift needs `doctor --live --record`)',
+    );
   }
 
   return {
@@ -578,11 +691,61 @@ async function checkMcp(
     level3RuntimeOk: level3,
     level3Detail,
     level4Auth: level4,
-    level5Drift: 'no-baseline',
+    level5Drift: level5,
     ...(level6 !== undefined ? { level6Handshake: level6 } : {}),
+    ...(tokenEstimate !== undefined ? { tokenEstimate } : {}),
+    ...(toolsListHash !== undefined ? { toolsListHash } : {}),
     safeProbe: 'not-performed',
     detail,
   };
+}
+
+/**
+ * Persist tools/list baselines for every entry whose live handshake succeeded.
+ * Reads the lock from disk, merges only the three baseline fields into an
+ * existing entry, and writes it back atomically. Never invents a lock entry:
+ * an MCP server that is not in hackkit.lock.json is reported as skipped.
+ */
+export async function recordToolsListBaselines(
+  lockPath: string,
+  reports: DoctorEntryReport[],
+): Promise<{ recorded: string[]; skipped: string[] }> {
+  const recorded: string[] = [];
+  const skipped: string[] = [];
+  const withHash = new Map<string, DoctorEntryReport>();
+  for (const r of reports) {
+    if (r.kind !== 'mcp' || r.toolsListHash === undefined) continue;
+    if (!withHash.has(r.entryId)) withHash.set(r.entryId, r);
+  }
+  if (withHash.size === 0) return { recorded, skipped };
+
+  let lock: LockData;
+  try {
+    lock = parseLock(JSON.parse(readFileSync(lockPath, 'utf8')) as unknown);
+  } catch (err) {
+    // A missing/unreadable lock is not silently created: `--record` reports it.
+    for (const id of withHash.keys()) skipped.push(id);
+    return { recorded, skipped };
+  }
+
+  const now = new Date().toISOString();
+  const next: LockData = { ...lock, entries: { ...lock.entries } };
+  for (const [id, r] of withHash) {
+    const existing = next.entries[id];
+    if (!existing) {
+      skipped.push(id);
+      continue;
+    }
+    next.entries[id] = {
+      ...existing,
+      toolsListHash: r.toolsListHash!,
+      toolCount: r.tokenEstimate?.toolCount ?? 0,
+      recordedAt: now,
+    };
+    recorded.push(id);
+  }
+  if (recorded.length > 0) await atomicWrite(lockPath, serializeLock(next));
+  return { recorded, skipped };
 }
 
 export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[]> {
@@ -625,7 +788,14 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
       if (!entry) continue;
       const configGenerated = Object.prototype.hasOwnProperty.call(lockEntries, entry.id);
       try {
-        reports.push({ ...(await checkMcp(ctx, agentId, entry, opts.live, timeoutMs)), configGenerated });
+        reports.push({
+          ...(await checkMcp(ctx, agentId, entry, {
+            live: opts.live,
+            timeoutMs,
+            lockEntry: lockEntries[entry.id],
+          })),
+          configGenerated,
+        });
       } catch (err) {
         const msg = truncate(err instanceof Error ? err.message : String(err));
         reports.push({

@@ -42,8 +42,10 @@ npx hackkit-cli        # interactive init
 node dist/cli/index.js # same thing from a local build
 ```
 
-Interactive `init` asks for scope (project/user), agents, optional preset,
-skills and MCP servers, then shows a plan and asks before applying anything.
+Interactive `init` asks for scope (project/user), agents, presets (multi-select;
+Hackathon Core is preselected), skills and MCP servers, then shows a plan and
+asks before applying anything. A preset is only a suggestion: every item it
+seeds can be unchecked. Combine presets with `--preset hackathon-core,full-stack-web`.
 
 **Before installing any skill, read it.** Skills are instructions an agent
 will follow and may direct it to run code/scripts. Review `SKILL.md` and any
@@ -58,7 +60,7 @@ Running with no subcommand defaults to `init`.
 | `init` (default) | Interactive setup; writes `hackkit.json`/`hackkit.lock.json` | `--scope`, `--agents`, `--preset`, `--skills`, `--mcp`, `--dry-run`, `--yes` |
 | `add`        | Add skills/MCP servers to an existing setup                    | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
 | `list`       | Show catalog entries and what is installed/managed             | `--agents`, `--scope` |
-| `doctor`     | Report health levels L1–L6 for installed skills/MCP            | `--live`, `--agents`, `--scope` |
+| `doctor`     | Report health levels L1–L6 for installed skills/MCP            | `--live`, `--record`, `--token-budget`, `--timeout`, `--agents`, `--scope` |
 | `update`     | Re-apply the manifest/lockfile (reproducible reinstall)        | `--scope`, `--dry-run`, `--yes` |
 | `remove`     | Remove hackkit-managed skills/MCP entries only                 | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
 
@@ -100,7 +102,7 @@ cancellation, or `doctor` finding failing checks.
 
 | File                     | Where                              | Shareable? | Contents |
 |--------------------------|------------------------------------|------------|----------|
-| `hackkit.json`           | project root                       | ✅ commit it | scope, agents, skill/MCP ids, preset, timestamps ([schema](src/manifest/schema.ts)) |
+| `hackkit.json`           | project root                       | ✅ commit it | scope, agents, skill/MCP ids, presets, timestamps ([schema](src/manifest/schema.ts)) |
 | `hackkit.lock.json`      | project root                       | ✅ commit it | per-entry kind + pinned revision/local flag |
 | `~/.hackkit/state.json`  | user home (machine-local)          | ❌ never share | what *this machine* installed: timestamps, revisions, written-file SHA-256 hashes |
 

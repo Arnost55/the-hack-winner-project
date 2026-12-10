@@ -6,7 +6,10 @@ export const ManifestSchema = z.object({
   agents: z.array(z.string()),
   skills: z.array(z.string()),
   mcpServers: z.array(z.string()),
+  /** Legacy single-preset field: still readable, no longer written. */
   preset: z.string().optional(),
+  /** Selected preset ids (a hackathon preset may be combined with a stack preset). */
+  presets: z.array(z.string()).optional(),
   createdAt: z.string().min(1),
 });
 
@@ -14,6 +17,19 @@ export const LockEntrySchema = z.object({
   kind: z.enum(['skill', 'mcp']),
   revision: z.string().optional(),
   local: z.boolean().optional(),
+  /**
+   * MCP only: sha256 over the stable JSON of the server's tools/list (tools
+   * sorted by name, each reduced to { name, description, inputSchema }).
+   * Recorded only by `doctor --live --record`, never at install time.
+   */
+  toolsListHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'toolsListHash must be a 64-char lowercase hex sha256')
+    .optional(),
+  /** MCP only: number of tools returned when toolsListHash was recorded. */
+  toolCount: z.number().int().nonnegative().optional(),
+  /** MCP only: ISO timestamp of when toolsListHash was recorded. */
+  recordedAt: z.string().min(1).optional(),
 });
 
 export const LockDataSchema = z.object({

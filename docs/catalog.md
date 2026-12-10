@@ -96,16 +96,20 @@ Remote skill revisions: Anthropic `anthropics/skills`
 |---|---|---|---|---|---|
 | `context7` | Upstash | remote http `https://mcp.context7.com/mcp` | oauth | — | ❌ |
 | `playwright` | Microsoft | stdio `npx @playwright/mcp@0.0.86` (package `@playwright/mcp`) | none | Apache-2.0 | ✅ |
-| `github` | GitHub | remote http `https://api.githubcopilot.com/mcp` | oauth | — | ❌ |
-| `supabase` | Supabase | remote http `https://mcp.supabase.com/mcp` | oauth | — | ❌ |
+| `github` | GitHub | remote http `https://api.githubcopilot.com/mcp/readonly` (read-only default; `/x/{toolset}/readonly` to narrow) | oauth | — | ❌ |
+| `supabase` | Supabase | remote http `https://mcp.supabase.com/mcp?read_only=true` (append `&project_ref=<id>` to scope) | oauth | — | ❌ |
 | `vercel` | Vercel | remote http `https://mcp.vercel.com` | oauth | — | ❌ |
 | `firecrawl` | Firecrawl | remote http `https://mcp.firecrawl.dev/v2/mcp-oauth` | oauth-or-api-key (`FIRECRAWL_API_KEY`) | — | ❌ |
 | `figma` | Figma | remote http `https://mcp.figma.com/mcp` | oauth | — | ❌ |
 | `stripe` | Stripe | **roadmap** — unverified endpoint/auth, not installable | api-key (`STRIPE_SECRET_KEY`) | — | ❌ |
 
-**Presets** (`src/catalog/presets.ts`): `full-stack-web` (skills:
+**Presets** (`src/catalog/presets.ts`): `hackathon-core` (the first-party
+process preset, preselected in interactive init: hackathon-rules-audit,
+scope-to-demo, demo-reliability, pitch-and-submission, sponsor-proof; no MCP -
+combine it with any stack preset) · `full-stack-web` (skills:
 frontend-design, react-best-practices, supabase-postgres-best-practices,
 verification-before-completion; MCP: context7, playwright, supabase) ·
 `ai-agents` (mcp-builder, systematic-debugging, verification-before-completion;
-context7, github) · `research-rag` (webapp-testing; context7, firecrawl) ·
+context7, github) · `research-rag` (webapp-testing; context7 - Firecrawl is
+opt-in via `--mcp firecrawl`) ·
 `design-heavy` (frontend-design, web-design-guidelines; figma, playwright).

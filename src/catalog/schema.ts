@@ -88,6 +88,8 @@ export const McpEntrySchema = z.object({
   billingNote: z.string().optional(),
   requiresBinaries: z.array(z.string()),
   dependencies: z.array(z.string()),
+  /** Ids of MCP servers whose tools overlap this one; a selection keeps only the first in catalog order. */
+  conflictsWith: z.array(z.string()).default([]),
 });
 
 export const CatalogSchema = z.object({

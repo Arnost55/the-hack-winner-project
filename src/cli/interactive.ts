@@ -1,6 +1,6 @@
 import { checkbox, confirm, input, select } from '@inquirer/prompts';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
-import { PRESETS, type Preset } from '../catalog/presets.js';
+import { DEFAULT_PRESET_ID, type Preset } from '../catalog/presets.js';
 import type { Scope } from '../adapters/types.js';
 
 export class CancelledError extends Error {
@@ -65,22 +65,30 @@ export async function askAgents(detected: DetectedAgentInfo[]): Promise<string[]
   );
 }
 
-export async function askPreset(): Promise<string | null> {
-  const presets = Object.values(PRESETS);
-  const answer = await catchCancel(
-    select({
-      message: 'Preset (optional):',
-      choices: [
-        { name: 'None', value: '' },
-        ...presets.map((p: Preset) => ({
-          name: `${p.name} — ${p.description}`,
-          value: p.id,
-        })),
-      ],
+/**
+ * Multi-select preset picker. Presets are suggestions that can be combined
+ * (e.g. Hackathon Core with any stack preset), so Hackathon Core is listed
+ * first and pre-checked, while stack presets start unchecked.
+ */
+export async function askPresets(presets: Preset[]): Promise<string[]> {
+  const ordered = [...presets].sort((a, b) => {
+    if (a.id === DEFAULT_PRESET_ID) return -1;
+    if (b.id === DEFAULT_PRESET_ID) return 1;
+    return 0;
+  });
+  return catchCancel(
+    checkbox({
+      message: 'Presets (optional, combinable suggestions):',
+      choices: ordered.map((p) => ({
+        name: `${p.name} (${p.id})`,
+        value: p.id,
+        description: p.description,
+        checked: p.id === DEFAULT_PRESET_ID,
+      })),
+      pageSize: 10,
       loop: false,
     }),
   );
-  return answer === '' ? null : answer;
 }
 
 function skillDescription(s: SkillEntry): string {

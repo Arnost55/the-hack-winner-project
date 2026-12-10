@@ -38,11 +38,21 @@ describe('catalog', () => {
     }
   });
 
-  it('contains the four local hackkit skills', () => {
-    for (const id of ['hackathon-rules-audit', 'scope-to-demo', 'demo-reliability', 'pitch-and-submission']) {
+  it('contains the eight local hackkit skills', () => {
+    for (const id of [
+      'hackathon-rules-audit',
+      'scope-to-demo',
+      'demo-reliability',
+      'pitch-and-submission',
+      'hackathon-kickoff',
+      'idea-selection',
+      'build-provenance',
+      'sponsor-proof',
+    ]) {
       const skill = CATALOG.skills.find((s) => s.id === id);
       expect(skill, id).toBeDefined();
       expect(skill?.upstream).toEqual({ kind: 'local', path: `skills/${id}` });
+      expect(skill?.author).toBe('hackkit');
     }
   });
 
@@ -65,9 +75,24 @@ describe('catalog', () => {
     }
   });
 
-  it('includes the four required presets', () => {
-    for (const id of ['full-stack-web', 'ai-agents', 'research-rag', 'design-heavy']) {
+  it('includes the four required presets plus hackathon-core', () => {
+    for (const id of ['full-stack-web', 'ai-agents', 'research-rag', 'design-heavy', 'hackathon-core']) {
       expect(PRESETS[id], id).toBeDefined();
     }
+  });
+
+  it('hackathon-core is a stack-agnostic process preset with no MCP servers', () => {
+    const preset = PRESETS['hackathon-core']!;
+    expect(preset.name).toBe('Hackathon Core');
+    expect(preset.skillIds).toEqual([
+      'hackathon-rules-audit',
+      'scope-to-demo',
+      'demo-reliability',
+      'pitch-and-submission',
+      'sponsor-proof',
+    ]);
+    expect(preset.mcpIds).toEqual([]);
+    expect(preset.notes).toHaveLength(1);
+    expect(preset.notes[0]).toMatch(/suggestion|combine/i);
   });
 });
