@@ -40,6 +40,10 @@ export async function askScope(): Promise<Scope> {
         { name: 'Project (this repo only)', value: 'project' as Scope },
         { name: 'User (whole machine)', value: 'user' as Scope },
       ],
+      // @inquirer defaults `loop` to true: the cursor wraps from the last item
+      // back to the first, which feels like an endless list (especially with
+      // 26 agents). Stop at the ends instead.
+      loop: false,
     }),
   );
   return answer;
@@ -55,6 +59,8 @@ export async function askAgents(detected: DetectedAgentInfo[]): Promise<string[]
         checked: d.detected,
       })),
       pageSize: 15,
+      loop: false,
+      required: true,
     }),
   );
 }
@@ -71,6 +77,7 @@ export async function askPreset(): Promise<string | null> {
           value: p.id,
         })),
       ],
+      loop: false,
     }),
   );
   return answer === '' ? null : answer;
@@ -117,6 +124,7 @@ export async function askSkills(
       message: 'Select skills:',
       choices,
       pageSize: 15,
+      loop: false,
     }),
   );
 }
@@ -169,6 +177,7 @@ export async function askMcpServers(
       message: 'Select MCP servers:',
       choices,
       pageSize: 15,
+      loop: false,
     }),
   );
 }
