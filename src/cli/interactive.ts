@@ -56,7 +56,9 @@ export async function askAgents(detected: DetectedAgentInfo[]): Promise<string[]
       choices: detected.map((d) => ({
         name: `${d.displayName} (${d.id})${d.detected ? '' : ' — not detected'}`,
         value: d.id,
-        checked: d.detected,
+        // Detection is only a hint: pre-select what was found, and always
+        // offer the generic .agents adapter (the cross-agent default).
+        checked: d.detected || d.id === 'agents',
       })),
       pageSize: 15,
       loop: false,

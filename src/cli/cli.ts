@@ -676,30 +676,27 @@ async function resolveInstallSelection(
       agentIds = await askAgents(detected);
     }
     const installed = await collectInstalled(homeDir, projectRoot, agentIds ?? []);
-    // Presets are suggestions: pick them first, then seed (never lock) the
-    // skill/MCP checkboxes from their union so the user can still uncheck items.
     if (opts.preset === undefined && mode === 'init') {
       presetIds = await askPresets(Object.values(PRESETS));
     }
+    // Presets are suggestions: only seed the skill/MCP checkboxes when the
+    // user has not selected anything explicitly (an explicit selection, e.g.
+    // from machine state, must never be replaced or extended).
     if (presetIds !== undefined && presetIds.length > 0) {
       const resolved = resolvePresetIds(presetIds);
       presetIds = resolved.presetIds;
-      if (opts.skills === undefined) skillIds = resolved.skillIds;
-      if (opts.mcp === undefined) mcpIds = resolved.mcpIds;
+      if (opts.skills === undefined && skillIds === undefined) skillIds = resolved.skillIds;
+      if (opts.mcp === undefined && mcpIds === undefined) mcpIds = resolved.mcpIds;
     }
-    const presetSeedSkills = new Set(skillIds ?? []);
-    const presetSeedMcp = new Set(mcpIds ?? []);
-    if (opts.skills === undefined && mode === 'init') {
-      skillIds = await askSkills(CATALOG.skills, presetSeedSkills);
-    } else if (opts.skills === undefined && mode === 'add') {
-      const seed = new Set<string>([...(skillIds ?? []), ...installed.skills]);
-      skillIds = await askSkills(CATALOG.skills, seed);
+    // Checkboxes are seeded from the preset union plus what is already
+    // installed; whatever the user unchecks is dropped from the result.
+    const seedSkills = new Set<string>([...(skillIds ?? []), ...installed.skills]);
+    const seedMcp = new Set<string>([...(mcpIds ?? []), ...installed.mcpServers]);
+    if (opts.skills === undefined) {
+      skillIds = await askSkills(CATALOG.skills, seedSkills);
     }
-    if (opts.mcp === undefined && mode === 'init') {
-      mcpIds = await askMcpServers(CATALOG.mcpServers, presetSeedMcp);
-    } else if (opts.mcp === undefined && mode === 'add') {
-      const seed = new Set<string>([...(mcpIds ?? []), ...installed.mcpServers]);
-      mcpIds = await askMcpServers(CATALOG.mcpServers, seed);
+    if (opts.mcp === undefined) {
+      mcpIds = await askMcpServers(CATALOG.mcpServers, seedMcp);
     }
   } else {
     if (scope === undefined) {
@@ -821,7 +818,7 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
   printOk(green(`Installed ${sel.skillIds.length} skill(s) and ${sel.mcpIds.length} MCP server(s) for ${sel.agents.join(', ')}.`));
   printOk(`Backups: ${backupDir}`);
   printOk('Next steps:');
-  printOk('  - Run `hackkit doctor` to verify configuration.');
+  printOk('  - Run `hackkit-cli doctor` to verify configuration.');
   const mcpById = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
   for (const mcpId of sel.mcpIds) {
     const m = mcpById.get(mcpId);
@@ -1073,7 +1070,7 @@ async function runUpdate(opts: SharedOpts): Promise<void> {
 
   const { manifest, lock } = await loadManifestAndLock(homeDir, projectRoot);
   if (!manifest || !lock) {
-    throw new CliError('no manifest found; run hackkit init', 2);
+    throw new CliError('no manifest found; run hackkit-cli init', 2);
   }
 
   const scope = manifest.scope;
@@ -1171,7 +1168,7 @@ async function runUpdate(opts: SharedOpts): Promise<void> {
   await saveState(homeDir, state);
 
   printOk(redactSecrets(`Updated ${updates.length} skill(s). Backups: ${backupDir}`));
-  printOk('Next steps: run `hackkit doctor` to verify configuration.');
+  printOk('Next steps: run `hackkit-cli doctor` to verify configuration.');
 }
 
 async function runRemove(opts: SharedOpts): Promise<void> {
@@ -1332,7 +1329,7 @@ function mergedOpts(program: Command, cmd: Command): SharedOpts {
 
 export function buildProgram(): Command {
   const program = new Command();
-  program.name('hackkit');
+  program.name('hackkit-cli');
   program.version(readVersion(), '-v, --version', 'output the version number');
   program.exitOverride();
   program.enablePositionalOptions();

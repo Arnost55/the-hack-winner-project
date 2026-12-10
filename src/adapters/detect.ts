@@ -3,12 +3,12 @@ import { isAbsolute, join, relative } from 'node:path';
 import type { DetectedAgent, InstallContext } from './types.js';
 
 /**
- * Shared detection helper: an agent counts as present only when one of the
- * exact paths hackkit manages for it exists on disk (its skills directories or
- * MCP config files), checked path by path instead of probing its config
- * directory. The shared `.agents` tree is read by several agents, so it never
- * proves that one specific agent is installed; only the generic adapter, whose
- * identity IS that tree, opts into counting it.
+ * Shared detection helper: an agent counts as present when one of its exact
+ * managed paths exists on disk (its skills directories or MCP config files),
+ * checked path by path instead of probing its config directory. The shared
+ * `.agents` tree is a documented read location for several agents, so for a
+ * specific agent it is only a fallback signal (weaker evidence); the generic
+ * adapter, whose identity IS that tree, opts into counting it.
  */
 
 export interface DetectByPathsOptions {
@@ -36,10 +36,16 @@ export function scopedContexts(ctx: InstallContext): {
   };
 }
 
+function unique(paths: string[]): string[] {
+  return [...new Set(paths)];
+}
+
 /**
- * Detect an agent by the existence of its exact managed paths. Paths under the
- * shared `.agents` tree are ignored unless `includeShared` is set. Null paths
- * (a surface the agent does not have) are skipped. Both scopes are checked.
+ * Detect an agent by the existence of its exact managed paths. Both scopes are
+ * checked. Agent-specific paths win; shared `.agents` paths are reported
+ * separately as weaker evidence, and are ignored entirely unless
+ * `includeShared` is set. Null paths (a surface the agent does not have) are
+ * skipped.
  */
 export function detectByPaths(
   ctx: InstallContext,
@@ -48,19 +54,30 @@ export function detectByPaths(
   options: DetectByPathsOptions = {},
 ): DetectedAgent {
   const roots = sharedAgentRoots(ctx);
-  const considered = candidatePaths.filter((p): p is string => p !== null);
-  const usable = options.includeShared
-    ? considered
-    : considered.filter((p) => !roots.some((root) => isInside(p, root)));
-  const found = usable.filter((p) => existsSync(p));
-  if (found.length > 0) {
-    return { detected: true, detail: `Found ${displayName} path ${found.join(', ')}` };
+  const considered = unique(candidatePaths.filter((p): p is string => p !== null));
+  const specific = considered.filter((p) => !roots.some((root) => isInside(p, root)));
+  const shared = considered.filter((p) => roots.some((root) => isInside(p, root)));
+
+  const foundSpecific = specific.filter((p) => existsSync(p));
+  if (foundSpecific.length > 0) {
+    return { detected: true, detail: `Found ${displayName} path ${foundSpecific.join(', ')}` };
   }
+  if (options.includeShared) {
+    const foundShared = shared.filter((p) => existsSync(p));
+    if (foundShared.length > 0) {
+      return {
+        detected: true,
+        detail: `Found ${displayName} shared .agents path ${foundShared.join(', ')}`,
+      };
+    }
+  }
+
+  const checked = specific.length > 0 ? specific : shared;
   return {
     detected: false,
     detail:
-      usable.length === 0
-        ? `Not found: ${displayName} has no agent-specific paths to check (only the shared .agents tree)`
-        : `Not found: ${usable.join(' or ')}`,
+      checked.length === 0
+        ? `Not found: ${displayName} has no paths to check`
+        : `Not found: ${checked.join(' or ')}`,
   };
 }

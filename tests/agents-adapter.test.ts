@@ -100,6 +100,13 @@ describe('identity, paths and detection', () => {
     expect(result.detected).toBe(true);
     expect(result.detail).toContain(join('.agents', 'skills'));
   });
+
+  it('also detects the project-scope .agents/skills path', async () => {
+    mkdirSync(join(projectRoot, '.agents', 'skills'), { recursive: true });
+    const result = await agentsAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(join(projectRoot, '.agents', 'skills'));
+  });
 });
 
 describe('planSkillInstall', () => {
