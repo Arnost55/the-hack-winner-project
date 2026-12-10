@@ -20,10 +20,11 @@ describe('MCP conflicts', () => {
     expect(findMcpConflicts([])).toEqual([]);
   });
 
-  it('is inert while chrome-devtools is not in the catalog', () => {
-    // The overlap is data-driven: selecting an id that does not exist cannot conflict.
-    expect(CATALOG.mcpServers.some((m) => m.id === 'chrome-devtools')).toBe(false);
-    expect(findMcpConflicts(['playwright', 'chrome-devtools'])).toEqual([]);
+  it('drops chrome-devtools when both browser servers are selected', () => {
+    expect(CATALOG.mcpServers.some((m) => m.id === 'chrome-devtools')).toBe(true);
+    const conflicts = findMcpConflicts(['playwright', 'chrome-devtools']);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ kept: 'playwright', dropped: 'chrome-devtools' });
   });
 
   it('keeps the first catalog entry when two overlapping servers are both present', () => {

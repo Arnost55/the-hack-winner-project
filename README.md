@@ -234,3 +234,8 @@ transport (HTTP+SSE is deprecated):
 
 MIT — see [LICENSE](LICENSE). (Catalog content keeps each upstream's own
 license status; hackkit's MIT license does not relicense third-party skills.)
+
+ECC-derived catalog entries come from [affaan-m/ECC](https://github.com/affaan-m/ECC)
+by Affaan Mustafa (MIT, © 2026 Affaan Mustafa), pinned to commit
+`4adeee6732a12d1540f49a4d50a38ce8c97f9a53`. Their upstream MIT license text
+applies, and each installed `SKILL.md` keeps its `metadata.origin: ECC` marker.

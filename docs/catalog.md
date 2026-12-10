@@ -74,7 +74,8 @@ Remote skill revisions: Anthropic `anthropics/skills`
 `c82f95bc9d46711013adb11f692bcd915f559ce0` · Vercel `vercel-labs/agent-skills`
 `5a37a6329fbad3666c3207392a6a7c0110e92efb` · Supabase `supabase/agent-skills`
 `c9be0e931b7930f7d02126d04774d904c381e7d7` · Superpowers `obra/superpowers`
-`22f0b463e7a5e579904dd6211a520321035526f7`.
+`22f0b463e7a5e579904dd6211a520321035526f7` · ECC `affaan-m/ECC`
+`4adeee6732a12d1540f49a4d50a38ce8c97f9a53`.
 
 | Skill | Author | Provenance | Upstream | License | Lic ✅ |
 |---|---|---|---|---|---|
@@ -91,11 +92,24 @@ Remote skill revisions: Anthropic `anthropics/skills`
 | `scope-to-demo` | hackkit | official | local `skills/scope-to-demo` | MIT | ✅ |
 | `demo-reliability` | hackkit | official | local `skills/demo-reliability` | MIT | ✅ |
 | `pitch-and-submission` | hackkit | official | local `skills/pitch-and-submission` | MIT | ✅ |
+| `ecc-verification-loop` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/verification-loop` | MIT | ✅ |
+| `ecc-security-review` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/security-review` | MIT | ✅ |
+| `ecc-tdd-workflow` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/tdd-workflow` | MIT | ✅ |
+| `ecc-mcp-server-patterns` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/mcp-server-patterns` | MIT | ✅ |
+| `ecc-codebase-onboarding` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/codebase-onboarding` | MIT | ✅ |
+| `ecc-agent-security-hardening` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/agent-security-hardening` | MIT | ✅ |
+
+Per-skill licence note: ECC is MIT at repo level (© 2026 Affaan Mustafa).
+`verification-loop` additionally declares `license: MIT` in its own frontmatter;
+the others rely on the repo-level MIT, which is why their content must carry
+ECC's `LICENSE` text when redistributed. Each installed `SKILL.md` keeps its
+`metadata.origin: ECC` marker.
 
 | MCP server | Author | Install | Auth (env names) | License | Lic ✅ |
 |---|---|---|---|---|---|
 | `context7` | Upstash | remote http `https://mcp.context7.com/mcp` | oauth | — | ❌ |
 | `playwright` | Microsoft | stdio `npx @playwright/mcp@0.0.86` (package `@playwright/mcp`) | none | Apache-2.0 | ✅ |
+| `chrome-devtools` | Google (Chrome DevTools) | stdio `npx chrome-devtools-mcp@1.16.0` (package `chrome-devtools-mcp`) | none | Apache-2.0 | ✅ |
 | `github` | GitHub | remote http `https://api.githubcopilot.com/mcp/readonly` (read-only default; `/x/{toolset}/readonly` to narrow) | oauth | — | ❌ |
 | `supabase` | Supabase | remote http `https://mcp.supabase.com/mcp?read_only=true` (append `&project_ref=<id>` to scope) | oauth | — | ❌ |
 | `vercel` | Vercel | remote http `https://mcp.vercel.com` | oauth | — | ❌ |
