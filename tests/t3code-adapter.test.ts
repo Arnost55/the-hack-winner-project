@@ -94,12 +94,15 @@ describe('paths and detection', () => {
     expect(t3codeAdapter.mcpConfigPath(projectCtx)).toBeNull();
   });
 
-  it('detects ~/.t3 directory presence', async () => {
+  it('detects only when ~/.t3/userdata/settings.json exists, not from ~/.t3 alone', async () => {
     expect((await t3codeAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.t3'), { recursive: true });
+    expect((await t3codeAdapter.detect(userCtx)).detected).toBe(false);
+    mkdirSync(join(homeDir, '.t3', 'userdata'), { recursive: true });
+    writeFileSync(settingsPath, '{}\n');
     const result = await t3codeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.t3');
+    expect(result.detail).toContain(settingsPath);
   });
 });
 

@@ -99,12 +99,27 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects ~/.config/amp directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await ampAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.config/amp config directory alone', async () => {
     mkdirSync(join(homeDir, '.config', 'amp'), { recursive: true });
+    expect((await ampAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the shared .agents/skills tree alone', async () => {
+    mkdirSync(join(homeDir, '.agents', 'skills'), { recursive: true });
+    mkdirSync(join(projectRoot, '.agents', 'skills'), { recursive: true });
+    expect((await ampAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user skills dir', async () => {
+    const path = join(homeDir, '.config', 'agents', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await ampAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain(join('.config', 'amp'));
+    expect(result.detail).toContain(path);
   });
 
   it('exposes id and displayName', () => {

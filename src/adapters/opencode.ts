@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -254,12 +255,13 @@ export const opencodeAdapter: AgentAdapter = {
   displayName: 'OpenCode',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.config', 'opencode');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found OpenCode config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'OpenCode', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      ...mcpConfigCandidatesFor(user),
+      ...mcpConfigCandidatesFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

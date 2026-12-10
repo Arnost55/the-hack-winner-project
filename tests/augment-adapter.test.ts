@@ -91,12 +91,21 @@ describe('identity, paths and detection', () => {
     expect(userPath).not.toContain('settings.local.json');
   });
 
-  it('detects the ~/.augment directory', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await augmentAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.augment config directory alone', async () => {
     mkdirSync(join(homeDir, '.augment'), { recursive: true });
+    expect((await augmentAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.augment/skills path', async () => {
+    const path = join(homeDir, '.augment', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await augmentAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.augment');
+    expect(result.detail).toContain(path);
   });
 });
 

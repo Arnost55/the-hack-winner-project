@@ -92,12 +92,28 @@ describe('paths and detection', () => {
     expect(devinAdapter.mcpConfigPath(userCtx)).not.toContain('.local.json');
   });
 
-  it('detects ~/.config/devin directory presence', async () => {
+  it('does not detect from the ~/.config/devin directory alone', async () => {
     expect((await devinAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await devinAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.config', 'devin'), { recursive: true });
+    expect((await devinAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.config', 'devin', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await devinAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.config');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope MCP config file', async () => {
+    const configPath = join(projectRoot, '.devin', 'mcp_config.json');
+    mkdirSync(join(projectRoot, '.devin'), { recursive: true });
+    writeFileSync(configPath, '');
+    const result = await devinAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

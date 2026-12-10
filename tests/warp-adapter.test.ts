@@ -81,12 +81,28 @@ describe('paths and detection', () => {
     expect(warpAdapter.mcpConfigPath(userCtx)).toBe(join(homeDir, '.warp', '.mcp.json'));
   });
 
-  it('detects ~/.warp directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await warpAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.warp config directory alone', async () => {
     mkdirSync(join(homeDir, '.warp'), { recursive: true });
+    expect((await warpAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the shared .agents/skills tree alone', async () => {
+    mkdirSync(join(homeDir, '.agents', 'skills'), { recursive: true });
+    mkdirSync(join(projectRoot, '.agents', 'skills'), { recursive: true });
+    expect((await warpAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact .warp/.mcp.json path', async () => {
+    const path = join(homeDir, '.warp', '.mcp.json');
+    mkdirSync(join(homeDir, '.warp'), { recursive: true });
+    writeFileSync(path, '{"mcpServers":{}}\n');
     const result = await warpAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.warp');
+    expect(result.detail).toContain(path);
   });
 });
 

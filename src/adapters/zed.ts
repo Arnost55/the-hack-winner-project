@@ -2,13 +2,16 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
  * Zed adapter.
  *
  * Verified Zed facts (official zed.dev docs, accessed 2026-12-09):
- * - Detection: `<homeDir>/.config/zed` exists.
+ * - Detection: one of the adapter's exact managed paths exists (its MCP
+ *   settings files; the `.agents/skills` directories are shared with other
+ *   agents and therefore never prove Zed by themselves).
  * - Skills: project scope `<projectRoot>/.agents/skills/<id>/SKILL.md` (the
  *   worktree; only direct children are read), user scope
  *   `<homeDir>/.agents/skills/<id>/SKILL.md`.
@@ -207,12 +210,13 @@ export const zedAdapter: AgentAdapter = {
   displayName: 'Zed',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.config', 'zed');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Zed config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Zed', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

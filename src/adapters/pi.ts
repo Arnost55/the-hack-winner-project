@@ -2,13 +2,16 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
  * Pi adapter (pi.dev by earendil-works).
  *
  * Verified Pi facts (official pi.dev docs, accessed 2026-12-09):
- * - Detect: `<homeDir>/.pi` exists.
+ * - Detect: one of the adapter's exact managed paths exists
+ *   (`<homeDir>/.pi/agent/skills`, `<homeDir>/.pi/agent/mcp.json`,
+ *   `<projectRoot>/.pi/skills`, `<projectRoot>/.pi/mcp.json`).
  * - Skills: project scope `<projectRoot>/.pi/skills/<id>/SKILL.md`, user
  *   scope `<homeDir>/.pi/agent/skills/<id>/SKILL.md`. Pi also reads
  *   `.agents/skills`, but hackkit writes `.pi` only.
@@ -213,12 +216,13 @@ export const piAdapter: AgentAdapter = {
   displayName: 'Pi',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.pi');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Pi config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Pi', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

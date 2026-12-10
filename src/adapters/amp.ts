@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -239,12 +240,15 @@ export const ampAdapter: AgentAdapter = {
   displayName: 'Amp',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.config', 'amp');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Amp config directory ${dir}` : `Not found: ${dir}`,
-    };
+    // Project skills live in the shared `.agents` tree (ignored by the
+    // helper); Amp's own skills/MCP paths prove that Amp is installed.
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Amp', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

@@ -74,12 +74,28 @@ describe('paths and detection', () => {
     expect(piAdapter.mcpConfigPath(projectCtx)).toBe(join(projectRoot, '.pi', 'mcp.json'));
   });
 
-  it('detects ~/.pi directory presence', async () => {
+  it('does not detect from the ~/.pi directory alone', async () => {
     expect((await piAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await piAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.pi'), { recursive: true });
+    expect((await piAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.pi', 'agent', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await piAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.pi');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope MCP config file', async () => {
+    const configPath = join(projectRoot, '.pi', 'mcp.json');
+    mkdirSync(join(projectRoot, '.pi'), { recursive: true });
+    writeFileSync(configPath, '');
+    const result = await piAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

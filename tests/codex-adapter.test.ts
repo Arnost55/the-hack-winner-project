@@ -102,12 +102,15 @@ describe('paths and detection', () => {
     expect(codexAdapter.mcpConfigPath(projectCtx)).toBe(join(projectRoot, '.codex', 'config.toml'));
   });
 
-  it('detects ~/.codex directory presence', async () => {
+  it('detects only when ~/.codex/config.toml exists, not from ~/.codex alone', async () => {
     expect((await codexAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.codex'), { recursive: true });
+    expect((await codexAdapter.detect(userCtx)).detected).toBe(false);
+    const configPath = join(homeDir, '.codex', 'config.toml');
+    writeFileSync(configPath, '');
     const result = await codexAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.codex');
+    expect(result.detail).toContain(configPath);
   });
 });
 

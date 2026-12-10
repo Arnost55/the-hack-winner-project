@@ -113,12 +113,28 @@ describe('paths and detection', () => {
     expect(kiroAdapter.displayName).toBe('Kiro');
   });
 
-  it('detects ~/.kiro directory presence', async () => {
+  it('does not detect from the ~/.kiro directory alone', async () => {
     expect((await kiroAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await kiroAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.kiro'), { recursive: true });
+    expect((await kiroAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.kiro', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await kiroAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.kiro');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope MCP config file', async () => {
+    const configPath = join(projectRoot, '.kiro', 'settings', 'mcp.json');
+    mkdirSync(join(projectRoot, '.kiro', 'settings'), { recursive: true });
+    writeFileSync(configPath, '');
+    const result = await kiroAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

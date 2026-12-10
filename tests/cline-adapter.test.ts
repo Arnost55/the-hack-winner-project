@@ -98,12 +98,28 @@ describe('identity, paths and detection', () => {
     expect(clineAdapter.mcpConfigPath(projectCtx)).toBeNull();
   });
 
-  it('detects ~/.cline directory presence', async () => {
+  it('does not detect from the ~/.cline directory alone', async () => {
     expect((await clineAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await clineAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.cline'), { recursive: true });
+    expect((await clineAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope MCP settings file', async () => {
+    const configPath = userMcpPath(homeDir);
+    mkdirSync(join(configPath, '..'), { recursive: true });
+    writeFileSync(configPath, '{}\n');
     const result = await clineAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.cline');
+    expect(result.detail).toContain(configPath);
+  });
+
+  it('detects the exact project-scope skills directory', async () => {
+    const skillsDir = join(projectRoot, '.cline', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
+    const result = await clineAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(skillsDir);
   });
 });
 

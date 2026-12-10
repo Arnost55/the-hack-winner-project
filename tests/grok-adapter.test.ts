@@ -78,12 +78,28 @@ describe('paths and detection', () => {
     expect(grokAdapter.mcpConfigPath(projectCtx)).toBe(join(projectRoot, '.grok', 'config.toml'));
   });
 
-  it('detects ~/.grok directory presence', async () => {
+  it('does not detect from the ~/.grok directory alone', async () => {
     expect((await grokAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await grokAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.grok'), { recursive: true });
+    expect((await grokAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.grok', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await grokAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.grok');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope MCP config file', async () => {
+    const configPath = join(projectRoot, '.grok', 'config.toml');
+    mkdirSync(join(projectRoot, '.grok'), { recursive: true });
+    writeFileSync(configPath, '');
+    const result = await grokAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

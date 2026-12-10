@@ -98,24 +98,31 @@ describe('paths and detection', () => {
     expect(antigravityAdapter.displayName).toBe('Antigravity CLI');
   });
 
-  it('is not detected when neither Antigravity directory exists', async () => {
+  it('is not detected in a fresh home', async () => {
     expect((await antigravityAdapter.detect(userCtx)).detected).toBe(false);
   });
 
-  it('detects via ~/.gemini/antigravity-cli and names it in the detail', async () => {
+  it('is not detected from the ~/.gemini/antigravity-cli or ~/.gemini/config directories alone', async () => {
     mkdirSync(join(homeDir, '.gemini', 'antigravity-cli'), { recursive: true });
-    const result = await antigravityAdapter.detect(userCtx);
-    expect(result.detected).toBe(true);
-    expect(result.detail).toContain('antigravity-cli');
+    mkdirSync(join(homeDir, '.gemini', 'config'), { recursive: true });
+    expect((await antigravityAdapter.detect(userCtx)).detected).toBe(false);
   });
 
-  it('detects via ~/.gemini/config when the CLI dir is absent and names it', async () => {
-    mkdirSync(join(homeDir, '.gemini', 'config'), { recursive: true });
+  it('detects via ~/.gemini/config/skills and names it in the detail', async () => {
+    const skillsDir = join(homeDir, '.gemini', 'config', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await antigravityAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.gemini');
-    expect(result.detail).toContain('config');
-    expect(result.detail).not.toContain('antigravity-cli');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects via ~/.gemini/config/mcp_config.json and names it in the detail', async () => {
+    const configPath = join(homeDir, '.gemini', 'config', 'mcp_config.json');
+    mkdirSync(join(homeDir, '.gemini', 'config'), { recursive: true });
+    writeFileSync(configPath, '{}\n');
+    const result = await antigravityAdapter.detect(userCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

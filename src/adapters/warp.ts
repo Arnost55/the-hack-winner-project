@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -207,12 +208,15 @@ export const warpAdapter: AgentAdapter = {
   displayName: 'Warp',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.warp');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Warp config directory ${dir}` : `Not found: ${dir}`,
-    };
+    // Skills live in the shared `.agents` tree (ignored by the helper); only
+    // Warp's own MCP config files prove that Warp itself is installed.
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Warp', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

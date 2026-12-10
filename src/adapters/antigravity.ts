@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -207,15 +208,13 @@ export const antigravityAdapter: AgentAdapter = {
   displayName: 'Antigravity CLI',
 
   async detect(ctx) {
-    const cliDir = join(ctx.homeDir, '.gemini', 'antigravity-cli');
-    if (existsSync(cliDir)) {
-      return { detected: true, detail: `Found Antigravity CLI directory ${cliDir}` };
-    }
-    const configDir = join(ctx.homeDir, '.gemini', 'config');
-    if (existsSync(configDir)) {
-      return { detected: true, detail: `Found Antigravity config directory ${configDir}` };
-    }
-    return { detected: false, detail: `Not found: ${cliDir} or ${configDir}` };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Antigravity CLI', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

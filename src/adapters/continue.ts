@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -89,6 +90,17 @@ function mcpServersDir(projectRoot: string): string {
 }
 
 /**
+ * MCP target for the scope: user scope is the shared `config.yaml` we never
+ * edit, project scope is the DIRECTORY of standalone server files (one file
+ * per server).
+ */
+function mcpConfigPathFor(ctx: InstallContext): string {
+  return ctx.scope === 'user'
+    ? join(ctx.homeDir, '.continue', 'config.yaml')
+    : mcpServersDir(ctx.projectRoot);
+}
+
+/**
  * Absolute path of the standalone Continue MCP server file for one server id
  * at project scope: `<projectRoot>/.continue/mcpServers/<id>.yaml`.
  */
@@ -173,12 +185,14 @@ export const continueAdapter: AgentAdapter = {
   displayName: 'Continue',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.continue');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Continue config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Continue', [
+      // The placeholder skills root is the `.continue` dir itself; it is a
+      // real managed path only in the sense that nothing is ever written to
+      // it, so the MCP targets are what actually identify Continue.
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {
@@ -189,11 +203,7 @@ export const continueAdapter: AgentAdapter = {
   },
 
   mcpConfigPath(ctx) {
-    // Project scope targets a DIRECTORY of standalone server files (one file
-    // per server); user scope is the shared config.yaml we never edit.
-    return ctx.scope === 'user'
-      ? join(ctx.homeDir, '.continue', 'config.yaml')
-      : mcpServersDir(ctx.projectRoot);
+    return mcpConfigPathFor(ctx);
   },
 
   planSkillInstall(ctx, skill, _files) {

@@ -115,13 +115,28 @@ describe('paths and detection', () => {
     expect(deepseekAdapter.mcpConfigPath(projectCtx)).toBeNull();
   });
 
-  it('detects ~/.dsh directory presence both ways', async () => {
+  it('does not detect from the ~/.dsh directory alone', async () => {
     expect((await deepseekAdapter.detect(userCtx)).detected).toBe(false);
     expect((await deepseekAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.dsh'), { recursive: true });
+    expect((await deepseekAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await deepseekAdapter.detect(projectCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.dsh', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await deepseekAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.dsh');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope skills directory', async () => {
+    const skillsDir = join(projectRoot, '.dsh', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
+    const result = await deepseekAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(skillsDir);
   });
 });
 

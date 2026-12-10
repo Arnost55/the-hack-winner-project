@@ -79,12 +79,15 @@ describe('paths and detection', () => {
     expect(claudeAdapter.mcpConfigPath(userCtx)).toBeNull();
   });
 
-  it('detects ~/.claude directory presence', async () => {
+  it('detects only when ~/.claude/skills exists, not from ~/.claude alone', async () => {
     expect((await claudeAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
+    expect((await claudeAdapter.detect(userCtx)).detected).toBe(false);
+    const skillsDir = join(homeDir, '.claude', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await claudeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.claude');
+    expect(result.detail).toContain(skillsDir);
   });
 });
 

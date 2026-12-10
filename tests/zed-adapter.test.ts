@@ -86,12 +86,36 @@ describe('paths and detection', () => {
     expect(zedAdapter.displayName).toBe('Zed');
   });
 
-  it('detects ~/.config/zed directory presence', async () => {
+  it('does not detect from the ~/.config/zed directory alone', async () => {
     expect((await zedAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await zedAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.config', 'zed'), { recursive: true });
+    expect((await zedAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope settings file', async () => {
+    const configPath = join(homeDir, '.config', 'zed', 'settings.json');
+    mkdirSync(join(homeDir, '.config', 'zed'), { recursive: true });
+    writeFileSync(configPath, '{}\n');
     const result = await zedAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('zed');
+    expect(result.detail).toContain(configPath);
+  });
+
+  it('detects the exact project-scope settings file', async () => {
+    const configPath = join(projectRoot, '.zed', 'settings.json');
+    mkdirSync(join(projectRoot, '.zed'), { recursive: true });
+    writeFileSync(configPath, '{}\n');
+    const result = await zedAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
+  });
+
+  it('does not detect from the shared .agents/skills tree alone', async () => {
+    mkdirSync(join(homeDir, '.agents', 'skills'), { recursive: true });
+    mkdirSync(join(projectRoot, '.agents', 'skills'), { recursive: true });
+    expect((await zedAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await zedAdapter.detect(projectCtx)).detected).toBe(false);
   });
 });
 

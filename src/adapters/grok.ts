@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parse } from 'smol-toml';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -302,12 +303,13 @@ export const grokAdapter: AgentAdapter = {
   displayName: 'Grok Build (Terminal)',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.grok');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Grok config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Grok Build (Terminal)', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

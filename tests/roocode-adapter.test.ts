@@ -92,12 +92,28 @@ describe('paths, detection, and identity', () => {
     expect(rooCodeAdapter.mcpConfigPath(userCtx)).toBeNull();
   });
 
-  it('detects <homeDir>/.roo presence', async () => {
+  it('does not detect from the ~/.roo directory alone', async () => {
     expect((await rooCodeAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await rooCodeAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.roo'), { recursive: true });
+    expect((await rooCodeAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.roo', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await rooCodeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.roo');
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('detects the exact project-scope MCP config file', async () => {
+    const configPath = join(projectRoot, '.roo', 'mcp.json');
+    mkdirSync(join(projectRoot, '.roo'), { recursive: true });
+    writeFileSync(configPath, '');
+    const result = await rooCodeAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(configPath);
   });
 });
 

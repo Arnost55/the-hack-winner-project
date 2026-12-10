@@ -88,12 +88,30 @@ describe('identity, paths and detection', () => {
     );
   });
 
-  it('detects ~/.junie directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await junieAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.junie config directory alone', async () => {
     mkdirSync(join(homeDir, '.junie'), { recursive: true });
+    expect((await junieAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.junie/skills path', async () => {
+    const path = join(homeDir, '.junie', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await junieAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.junie');
+    expect(result.detail).toContain(path);
+  });
+
+  it('detects the exact ~/.junie/mcp/mcp.json path', async () => {
+    const path = join(homeDir, '.junie', 'mcp', 'mcp.json');
+    mkdirSync(join(homeDir, '.junie', 'mcp'), { recursive: true });
+    writeFileSync(path, '{"mcpServers":{}}\n');
+    const result = await junieAdapter.detect(userCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(path);
   });
 });
 

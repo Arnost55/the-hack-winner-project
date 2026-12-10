@@ -88,12 +88,15 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects ~/.copilot directory presence', async () => {
+  it('detects only when a managed path exists, not from ~/.copilot alone', async () => {
     expect((await copilotAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.copilot'), { recursive: true });
+    expect((await copilotAdapter.detect(userCtx)).detected).toBe(false);
+    const mcpConfigPath = join(homeDir, '.copilot', 'mcp-config.json');
+    writeFileSync(mcpConfigPath, '{}\n');
     const result = await copilotAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.copilot');
+    expect(result.detail).toContain(mcpConfigPath);
   });
 
   it('exposes id and displayName', () => {

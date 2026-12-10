@@ -83,12 +83,15 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects ~/.commandcode directory presence', async () => {
+  it('detects only when ~/.commandcode/mcp.json exists, not from ~/.commandcode alone', async () => {
     expect((await commandCodeAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.commandcode'), { recursive: true });
+    expect((await commandCodeAdapter.detect(userCtx)).detected).toBe(false);
+    const mcpConfigPath = join(homeDir, '.commandcode', 'mcp.json');
+    writeFileSync(mcpConfigPath, '{}\n');
     const result = await commandCodeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.commandcode');
+    expect(result.detail).toContain(mcpConfigPath);
   });
 });
 

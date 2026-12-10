@@ -96,13 +96,16 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects ~/.config/opencode directory presence', async () => {
+  it('detects only when a managed path exists, not from ~/.config/opencode alone', async () => {
     expect((await opencodeAdapter.detect(userCtx)).detected).toBe(false);
     expect((await opencodeAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+    expect((await opencodeAdapter.detect(userCtx)).detected).toBe(false);
+    const configPath = join(homeDir, '.config', 'opencode', 'opencode.json');
+    writeFileSync(configPath, '{"mcp":{"servers":{}}}\n');
     const result = await opencodeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.config');
+    expect(result.detail).toContain(configPath);
   });
 });
 

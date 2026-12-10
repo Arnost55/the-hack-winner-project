@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -166,12 +167,14 @@ export const deepseekAdapter: AgentAdapter = {
   displayName: 'DeepSeek Harness',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.dsh');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found DeepSeek Harness directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    // MCP has no hackkit-editable config path in either scope (null).
+    return detectByPaths(ctx, 'DeepSeek Harness', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      null,
+      null,
+    ]);
   },
 
   skillsDir(ctx) {

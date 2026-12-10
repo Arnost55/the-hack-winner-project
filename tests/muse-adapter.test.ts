@@ -96,12 +96,34 @@ describe('paths and detection', () => {
     expect(museAdapter.mcpConfigPath(projectCtx)).toBeNull();
   });
 
-  it('detects ~/.config/muse directory presence', async () => {
+  it('does not detect from the ~/.config/muse directory alone', async () => {
     expect((await museAdapter.detect(userCtx)).detected).toBe(false);
+    expect((await museAdapter.detect(projectCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.config', 'muse'), { recursive: true });
+    expect((await museAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact user-scope settings file', async () => {
+    mkdirSync(join(settingsPath, '..'), { recursive: true });
+    writeFileSync(settingsPath, '{}\n');
     const result = await museAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('muse');
+    expect(result.detail).toContain(settingsPath);
+  });
+
+  it('detects the exact user-scope skills directory', async () => {
+    const skillsDir = join(homeDir, '.config', 'muse', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
+    const result = await museAdapter.detect(userCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(skillsDir);
+  });
+
+  it('does not detect from the shared .agents/skills tree alone', async () => {
+    mkdirSync(join(projectRoot, '.agents', 'skills'), { recursive: true });
+    mkdirSync(join(homeDir, '.agents', 'skills'), { recursive: true });
+    expect((await museAdapter.detect(projectCtx)).detected).toBe(false);
+    expect((await museAdapter.detect(userCtx)).detected).toBe(false);
   });
 });
 

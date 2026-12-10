@@ -90,12 +90,29 @@ describe('paths and detection', () => {
     expect(() => continueServerFilePath(projectRoot, '../escape')).toThrow(/Invalid Continue MCP server id/);
   });
 
-  it('detects ~/.continue directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await continueAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.continue config directory alone', async () => {
     mkdirSync(join(homeDir, '.continue'), { recursive: true });
+    expect((await continueAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.continue/config.yaml path', async () => {
+    const path = join(homeDir, '.continue', 'config.yaml');
+    mkdirSync(join(homeDir, '.continue'), { recursive: true });
+    writeFileSync(path, 'name: my-config\n');
     const result = await continueAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.continue');
+    expect(result.detail).toContain(path);
+  });
+
+  it('detects the project mcpServers directory', async () => {
+    mkdirSync(mcpServersDir, { recursive: true });
+    const result = await continueAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(mcpServersDir);
   });
 });
 

@@ -102,12 +102,30 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects <homeDir>/.kilo directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await kiloAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the <homeDir>/.kilo config directory alone', async () => {
     mkdirSync(join(homeDir, '.kilo'), { recursive: true });
+    expect((await kiloAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.kilo/skills path', async () => {
+    const path = join(homeDir, '.kilo', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await kiloAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.kilo');
+    expect(result.detail).toContain(path);
+  });
+
+  it('detects an existing user MCP config file', async () => {
+    const path = join(homeDir, '.config', 'kilo', 'kilo.json');
+    mkdirSync(join(homeDir, '.config', 'kilo'), { recursive: true });
+    writeFileSync(path, '{"mcp":{"servers":{}}}\n');
+    const result = await kiloAdapter.detect(userCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(path);
   });
 });
 

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parse } from 'smol-toml';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
@@ -305,12 +306,15 @@ export const codexAdapter: AgentAdapter = {
   displayName: 'Codex',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.codex');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Codex config directory ${dir}` : `Not found: ${dir}`,
-    };
+    // Skills live in the shared `.agents` tree (ignored by the helper); the
+    // Codex config files are what prove Codex itself is installed.
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Codex', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

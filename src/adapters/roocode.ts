@@ -2,14 +2,16 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
  * Roo Code adapter.
  *
  * Verified Roo Code facts (official docs + repo code, accessed 2026-12-09):
- * - Detection: the presence of `<homeDir>/.roo` (the skills directory
- *   presence signals a Roo Code installation).
+ * - Detection: one of the adapter's exact managed paths exists (the
+ *   `.roo/skills` directories in both scopes, or project `.roo/mcp.json`;
+ *   user-scope MCP has no derivable path and is never a detection surface).
  * - Skills: project scope `<projectRoot>/.roo/skills/<id>/SKILL.md`, user
  *   scope `<homeDir>/.roo/skills/<id>/SKILL.md`. Both scopes write skills.
  *   (`.roo` outranks `.agents`, so we always write `.roo`.) Roo Code also
@@ -234,12 +236,13 @@ export const rooCodeAdapter: AgentAdapter = {
   displayName: 'Roo Code',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.roo');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Roo Code config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Roo Code', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

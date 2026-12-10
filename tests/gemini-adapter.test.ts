@@ -96,12 +96,15 @@ describe('paths and detection', () => {
     );
   });
 
-  it('detects ~/.gemini directory presence', async () => {
+  it('detects only when ~/.gemini/skills exists, not from ~/.gemini alone', async () => {
     expect((await geminiAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.gemini'), { recursive: true });
+    expect((await geminiAdapter.detect(userCtx)).detected).toBe(false);
+    const skillsDir = join(homeDir, '.gemini', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await geminiAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.gemini');
+    expect(result.detail).toContain(skillsDir);
   });
 });
 

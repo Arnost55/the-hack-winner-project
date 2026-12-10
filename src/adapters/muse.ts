@@ -2,13 +2,17 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpEntry } from '../catalog/schema.js';
 import { sha256Text, type PlanAction } from '../planner/plan.js';
+import { detectByPaths, scopedContexts } from './detect.js';
 import type { AgentAdapter, InstallContext } from './types.js';
 
 /**
  * Muse Code adapter (Meta `muse`).
  *
  * Verified Muse Code facts (official dev.meta.ai docs, accessed 2026-12-09):
- * - Detection: `<homeDir>/.config/muse` exists.
+ * - Detection: one of the adapter's exact managed paths exists (user
+ *   `<homeDir>/.config/muse/skills` or `<homeDir>/.config/muse/settings.json`;
+ *   project `<projectRoot>/.agents/skills`, which is shared and therefore
+ *   never proves Muse Code by itself).
  * - Skills: project scope `<projectRoot>/.agents/skills/<id>/SKILL.md`,
  *   user scope `<homeDir>/.config/muse/skills/<id>/SKILL.md`. Muse also
  *   discovers other roots (e.g. `~/.claude/skills`), but we write only the
@@ -243,12 +247,13 @@ export const museAdapter: AgentAdapter = {
   displayName: 'Muse Code',
 
   async detect(ctx) {
-    const dir = join(ctx.homeDir, '.config', 'muse');
-    const detected = existsSync(dir);
-    return {
-      detected,
-      detail: detected ? `Found Muse Code config directory ${dir}` : `Not found: ${dir}`,
-    };
+    const { user, project } = scopedContexts(ctx);
+    return detectByPaths(ctx, 'Muse Code', [
+      skillsDirFor(user),
+      skillsDirFor(project),
+      mcpConfigPathFor(user),
+      mcpConfigPathFor(project),
+    ]);
   },
 
   skillsDir(ctx) {

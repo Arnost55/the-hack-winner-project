@@ -103,12 +103,21 @@ describe('paths and detection', () => {
     expect(qwenAdapter.displayName).toBe('Qwen Code');
   });
 
-  it('detects ~/.qwen directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await qwenAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.qwen config directory alone', async () => {
     mkdirSync(join(homeDir, '.qwen'), { recursive: true });
+    expect((await qwenAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.qwen/skills path', async () => {
+    const path = join(homeDir, '.qwen', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await qwenAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.qwen');
+    expect(result.detail).toContain(path);
   });
 });
 

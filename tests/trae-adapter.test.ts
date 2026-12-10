@@ -98,12 +98,28 @@ describe('identity, paths and detection', () => {
     expect(traeAdapter.mcpConfigPath(userCtx)).toBeNull();
   });
 
-  it('detects ~/.trae directory presence', async () => {
+  it('is not detected in a fresh temp home', async () => {
     expect((await traeAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('is not detected from the ~/.trae config directory alone', async () => {
     mkdirSync(join(homeDir, '.trae'), { recursive: true });
+    expect((await traeAdapter.detect(userCtx)).detected).toBe(false);
+  });
+
+  it('detects the exact ~/.trae/skills path', async () => {
+    const path = join(homeDir, '.trae', 'skills');
+    mkdirSync(path, { recursive: true });
     const result = await traeAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.trae');
+    expect(result.detail).toContain(path);
+  });
+
+  it('detects the project .trae/mcp.json path', async () => {
+    const path = seedProjectMcp(projectRoot, { mcpServers: {} });
+    const result = await traeAdapter.detect(projectCtx);
+    expect(result.detected).toBe(true);
+    expect(result.detail).toContain(path);
   });
 });
 

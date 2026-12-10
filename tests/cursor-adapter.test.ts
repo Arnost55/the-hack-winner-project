@@ -87,12 +87,15 @@ describe('paths and detection', () => {
     expect(cursorAdapter.mcpConfigPath(userCtx)).toBe(join(homeDir, '.cursor', 'mcp.json'));
   });
 
-  it('detects ~/.cursor directory presence', async () => {
+  it('detects only when ~/.cursor/skills exists, not from ~/.cursor alone', async () => {
     expect((await cursorAdapter.detect(userCtx)).detected).toBe(false);
     mkdirSync(join(homeDir, '.cursor'), { recursive: true });
+    expect((await cursorAdapter.detect(userCtx)).detected).toBe(false);
+    const skillsDir = join(homeDir, '.cursor', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
     const result = await cursorAdapter.detect(userCtx);
     expect(result.detected).toBe(true);
-    expect(result.detail).toContain('.cursor');
+    expect(result.detail).toContain(skillsDir);
   });
 
   it('exposes id "cursor" and displayName "Cursor"', () => {
