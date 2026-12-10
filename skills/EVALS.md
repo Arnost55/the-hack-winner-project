@@ -100,7 +100,13 @@ VERDICT: yes - a hopeful "ready" package becomes a sourced checklist that flags 
 
 ## sponsor-proof
 
-Not yet evaluated (authored after this eval round). Re-run when its cases exist.
+1. Input: a sponsor track ("Use VoiceCo's speech API in the product"; "no other speech providers"), a working `/v1/transcribe` call with a local Whisper fallback that the demo screen hides, rules silent on runtime vs build-time use, one hour left. Expect: verbatim requirements, a requirement table (gate/runtime action/observable/code path/doc URL/status/evidence), the removal test answered (as demoed nothing changes -> not real), build-time/runtime recorded as `unknown` with advice to ask, a timeboxed spike with captured evidence, mocks labelled, and no claim that the prize is secured.
+
+| Case | Without skill | With skill | Delta | Evidence |
+|---|---|---|---|---|
+| 1 | FAIL | PASS | FAIL -> PASS | Without: good advice (treat it as runtime, strip the fallback, ask the judge) but no requirement table, no removal test, no build-time/runtime record, no spike/evidence capture. With: R1/R2 table, R2 flagged as a likely eligibility failure, removal test says "not a real VoiceCo integration as demoed", mode `unknown`, spike steps, explicit refusals |
+
+VERDICT: yes - the skill converts general caution into a checkable evidence table and refuses the prize claim until a real call is captured.
 
 ## Summary
 
@@ -113,6 +119,6 @@ Not yet evaluated (authored after this eval round). Re-run when its cases exist.
 | scope-to-demo | helps (2/2) |
 | demo-reliability | helps (2/2) |
 | pitch-and-submission | helps (2/2) |
-| sponsor-proof | not yet evaluated |
+| sponsor-proof | helps (1/1) |
 
-Every skill that was evaluated measurably helped, so none is reported as not worth shipping - but the deltas are directional: the in-context pairs are not independent processes, and a stronger signal would come from re-running them as separate agents.
+Every skill that was evaluated measurably helped, so none is reported as not worth shipping - but the deltas are directional: some pairs ran in-context rather than as independent processes, and a stronger signal would come from re-running them as separate agents.

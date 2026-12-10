@@ -25,6 +25,10 @@ If no official source is provided, ask for it. Do not fill gaps from memory of o
 6. Draft a timeline with checkpoints (see `references/timeline-template.md`).
 7. Write `event-brief.md` and stop. Do not pick an idea here; hand off to `idea-selection`.
 
+## Scope boundary (no overlap with other skills)
+
+This skill owns **event intake**: official sources -> `event-brief.md` (rules, rubric as published, tracks, deadlines). It does not compile a per-criterion rubric document or map criteria to demo evidence - that is a separate event-compiler job (`hackathon-kickoff` brief -> `RUBRIC.md` + `PLAN.md`), and no event-compiler ships in hackkit today. Downstream: `idea-selection` picks the idea, `scope-to-demo` freezes scope, `sponsor-proof` proves sponsor-track use, `demo-reliability` and `pitch-and-submission` close out. If a future skill duplicates rubric extraction, fold it here instead of shipping both.
+
 ## Output: event-brief.md
 
 - Event summary and deadlines (with timezone).
