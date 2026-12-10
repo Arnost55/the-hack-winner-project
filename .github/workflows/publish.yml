@@ -6,6 +6,9 @@ name: Publish
 #   Organization or user: Arnost55
 #   Repository: the-hack-winner-project
 #   Workflow filename: publish.yml   (must match this file exactly)
+#   Environment name: npm-publish   (optional, but required to match the
+#     `environment:` below; configure required reviewers on that GitHub
+#     environment so publishes need an approval)
 #   Allowed actions: npm publish (or stage-only, then change the last step to
 #   `npm stage publish` and approve the staged version afterwards)
 # Docs: https://docs.npmjs.com/trusted-publishers
@@ -22,6 +25,10 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Gate publishes behind an approval: create this environment in the repo
+    # settings with required reviewers, and enter the same name in npm's
+    # Trusted Publisher form.
+    environment: npm-publish
     steps:
       - name: Checkout
         uses: actions/checkout@v6
