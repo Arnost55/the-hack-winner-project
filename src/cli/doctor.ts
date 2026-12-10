@@ -411,7 +411,7 @@ function toolsListPassed(msg: Record<string, unknown> | undefined): boolean {
   return isPlainObject(result) && Array.isArray(result['tools']);
 }
 
-function runStdioHandshake(entry: McpEntry, timeoutMs: number): Promise<HandshakeResult> {
+export function runStdioHandshake(entry: McpEntry, timeoutMs: number): Promise<HandshakeResult> {
   return new Promise((resolve) => {
     const inst = entry.install;
     if (inst.kind !== 'stdio') {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyState,
+  McpEntrySchema,
   parseLock,
   runDoctor,
   serializeLock,
@@ -12,8 +13,10 @@ import {
   type LockData,
   type LockEntry,
   type ManagedState,
+  type McpEntry,
 } from '../src/index.js';
-import { hashToolsList, recordToolsListBaselines } from '../src/cli/doctor.js';
+import { hashToolsList, recordToolsListBaselines, runStdioHandshake } from '../src/cli/doctor.js';
+import { summarizeToolBudget } from '../src/cli/cli.js';
 
 const tempRoots: string[] = [];
 
@@ -281,6 +284,81 @@ describe('doctor MCP token budget data', () => {
   });
 });
 
+describe('doctor tool budget summary', () => {
+  /** A minimal MCP report; tokenEstimate is omitted unless given. */
+  function mcpReport(
+    agentId: string,
+    entryId: string,
+    tokens?: number,
+  ): DoctorEntryReport {
+    return {
+      agentId,
+      entryId,
+      kind: 'mcp',
+      level1ConfigExists: true,
+      level2Valid: true,
+      level3RuntimeOk: true,
+      level3Detail: 'reachable',
+      level4Auth: 'not-required',
+      level6Handshake: 'passed',
+      ...(tokens !== undefined
+        ? { tokenEstimate: { entryId, tokens, chars: tokens * 4, toolCount: 2 } }
+        : {}),
+      safeProbe: 'not-performed',
+      detail: [],
+    };
+  }
+
+  it('warns over budget, listing the total and the largest server first', () => {
+    const reports = [mcpReport(AGENT_ID, 'small', 100), mcpReport(AGENT_ID, 'big', 300)];
+    const { info, warn } = summarizeToolBudget(reports, 200);
+
+    expect(info).toBe(
+      'Estimated tool tokens for this selection: ~400 (ESTIMATE: chars/4 across 2 server(s); not a tokenizer measurement)',
+    );
+    expect(warn).toBe(
+      'Estimated tool tokens ~400 exceed the budget 200. Largest: big (~300), small (~100). Drop the largest server or raise --token-budget.',
+    );
+  });
+
+  it('stays informational when the total fits the budget', () => {
+    const reports = [mcpReport(AGENT_ID, 'small', 100), mcpReport(AGENT_ID, 'big', 300)];
+    const { info, warn } = summarizeToolBudget(reports, 1000);
+
+    expect(info).toBe(
+      'Estimated tool tokens for this selection: ~400 (ESTIMATE: chars/4 across 2 server(s); not a tokenizer measurement)',
+    );
+    expect(warn).toBeUndefined();
+  });
+
+  it('sums only the first agent, since estimates repeat per agent', () => {
+    // The same selection is reported once per agent; counting both would double it.
+    const reports = [
+      mcpReport(AGENT_ID, 'context7', 300),
+      mcpReport('codex', 'context7', 300),
+      mcpReport('codex', 'figma', 100),
+    ];
+    const { info, warn } = summarizeToolBudget(reports, 200);
+
+    expect(info).toBe(
+      'Estimated tool tokens for this selection: ~300 (ESTIMATE: chars/4 across 1 server(s); not a tokenizer measurement)',
+    );
+    expect(warn).toBe(
+      'Estimated tool tokens ~300 exceed the budget 200. Largest: context7 (~300). Drop the largest server or raise --token-budget.',
+    );
+  });
+
+  it('returns nothing when no report carries an estimate', () => {
+    const { info, warn } = summarizeToolBudget(
+      [mcpReport(AGENT_ID, 'no-tools'), mcpReport(AGENT_ID, 'also-none')],
+      200,
+    );
+
+    expect(info).toBeUndefined();
+    expect(warn).toBeUndefined();
+  });
+});
+
 describe('doctor tools/list hash stability', () => {
   it('is order-independent for the same tools', () => {
     const tools = makeTools(['alpha', 'beta', 'gamma']);
@@ -390,5 +468,108 @@ describe('doctor tools/list baseline record and drift', () => {
       await doctorForMcp(fixture),
     ]);
     expect(recorded).toEqual({ recorded: [], skipped: [MCP_ID] });
+  });
+});
+
+/**
+ * A stdio MCP entry whose command is the current node executable running a
+ * local responder script. No npx and no network: doctor spawns command+args
+ * directly (through a shell on win32 only).
+ *
+ * StdioMcpInstallSchema pins command to the literal 'npx', so McpEntrySchema
+ * is parsed with a schema-valid stdio install first and the command/args are
+ * then replaced. runStdioHandshake only reads install.kind, command and args.
+ */
+function stdioEntry(scriptPath: string): McpEntry {
+  const parsed = McpEntrySchema.parse({
+    id: 'fake-mcp',
+    name: 'Fake MCP',
+    description: 'Local stdio responder used by the doctor handshake tests',
+    categories: ['test'],
+    tags: ['test'],
+    author: 'hackkit tests',
+    provenance: 'community',
+    install: { kind: 'stdio', command: 'npx', args: ['-y', 'fake-mcp'], packageName: 'fake-mcp' },
+    auth: { method: 'none', envVarNames: [], guidance: '' },
+    verifiedAt: '2026-01-01T00:00:00.000Z',
+    license: null,
+    licenseVerified: false,
+    requiresBinaries: [],
+    dependencies: [],
+  });
+  return {
+    ...parsed,
+    install: {
+      kind: 'stdio',
+      // Quoted because doctor spawns with shell: true on win32 and the node
+      // executable path typically contains spaces (e.g. C:\Program Files\...).
+      command: '"' + process.execPath + '"',
+      args: [scriptPath],
+      packageName: 'fake-mcp',
+    },
+  };
+}
+
+/** Write a script into a fresh temp dir and return its absolute path. */
+function writeScript(name: string, source: string): string {
+  const dir = makeTemp('hackkit-doctor-stdio-');
+  const scriptPath = join(dir, name);
+  writeFileSync(scriptPath, source, 'utf8');
+  return scriptPath;
+}
+
+/**
+ * Newline-delimited JSON-RPC responder: answers initialize (id 1) and
+ * tools/list (id 2) with two tools. CommonJS so it runs under plain node.
+ */
+const RESPONDER_SCRIPT = [
+  "const readline = require('node:readline');",
+  'const rl = readline.createInterface({ input: process.stdin });',
+  'const tools = [',
+  "  { name: 'alpha', description: 'Tool alpha', inputSchema: { type: 'object', properties: {} } },",
+  "  { name: 'beta', description: 'Tool beta', inputSchema: { type: 'object', properties: {} } },",
+  '];',
+  "rl.on('line', (line) => {",
+  '  if (!line.trim()) return;',
+  '  let msg;',
+  '  try { msg = JSON.parse(line); } catch { return; }',
+  '  if (msg.id === 1) {',
+  "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {",
+  "      protocolVersion: '2024-11-05', capabilities: { tools: {} },",
+  "      serverInfo: { name: 'fake-mcp', version: '0.0.0' },",
+  '    } }) + "\\n");',
+  '  } else if (msg.id === 2) {',
+  "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools } }) + \"\\n\");",
+  '  }',
+  '});',
+].join('\n');
+
+/** Never answers: keeps stdin open and the process alive until killed. */
+const SILENT_SCRIPT = [
+  "const readline = require('node:readline');",
+  'const rl = readline.createInterface({ input: process.stdin });',
+  'rl.on("line", () => {});',
+  'setInterval(() => {}, 1000);',
+].join('\n');
+
+describe('doctor stdio handshake (offline, local responder)', () => {
+  it('completes initialize + tools/list against a local stdio server', async () => {
+    const entry = stdioEntry(writeScript('mcp-server.cjs', RESPONDER_SCRIPT));
+
+    const result = await runStdioHandshake(entry, 5000);
+
+    expect(result.passed).toBe(true);
+    expect(result.detail).toContain('2 tool(s)');
+    expect(result.tools).toHaveLength(2);
+  });
+
+  it('times out when the stdio server never responds', async () => {
+    const entry = stdioEntry(writeScript('silent-server.cjs', SILENT_SCRIPT));
+
+    const result = await runStdioHandshake(entry, 300);
+
+    expect(result.passed).toBe(false);
+    expect(result.detail).toMatch(/timed out/);
+    expect(result.tools).toBeUndefined();
   });
 });

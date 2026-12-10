@@ -37,7 +37,12 @@ import {
   askSkills,
   type DetectedAgentInfo,
 } from './interactive.js';
-import { DEFAULT_TOKEN_BUDGET, recordToolsListBaselines, runDoctor } from './doctor.js';
+import {
+  DEFAULT_TOKEN_BUDGET,
+  recordToolsListBaselines,
+  runDoctor,
+  type DoctorEntryReport,
+} from './doctor.js';
 
 export { CancelledError };
 
@@ -869,6 +874,36 @@ async function runList(opts: SharedOpts): Promise<void> {
   }
 }
 
+/**
+ * Summarize doctor's tool-token estimates against a budget.
+ *
+ * Per-server estimates are per agent; the budget applies to one selection, so
+ * only the first agent's figures are summed (they repeat per agent).
+ * `info` is the ESTIMATE line (chars/4, not a tokenizer measurement), and
+ * `warn` is set only when the total exceeds the budget, listing servers by
+ * descending estimate. Both are undefined when there is nothing to report.
+ */
+export function summarizeToolBudget(
+  reports: DoctorEntryReport[],
+  tokenBudget: number,
+): { info?: string; warn?: string } {
+  const firstAgent = reports[0]?.agentId;
+  const estimates = reports
+    .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
+    .map((r) => r.tokenEstimate!.tokens)
+    .sort((a, b) => b - a);
+  if (estimates.length === 0) return {};
+  const total = estimates.reduce((sum, n) => sum + n, 0);
+  const info = `Estimated tool tokens for this selection: ~${total} (ESTIMATE: chars/4 across ${estimates.length} server(s); not a tokenizer measurement)`;
+  if (total <= tokenBudget) return { info };
+  const perServer = reports
+    .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
+    .sort((a, b) => b.tokenEstimate!.tokens - a.tokenEstimate!.tokens)
+    .map((r) => `${r.entryId} (~${r.tokenEstimate!.tokens})`);
+  const warn = `Estimated tool tokens ~${total} exceed the budget ${tokenBudget}. Largest: ${perServer.join(', ')}. Drop the largest server or raise --token-budget.`;
+  return { info, warn };
+}
+
 async function runDoctorCommand(opts: SharedOpts): Promise<void> {
   const homeDir = resolveHome(opts);
   const projectRoot = resolveProjectRoot(opts);
@@ -1020,27 +1055,10 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
     printOk('No entries to check.');
   }
 
-  // Per-server estimates are per agent; the budget applies to one selection,
-  // so only the first agent's figures are summed (they repeat per agent).
-  const firstAgent = reports[0]?.agentId;
-  const estimates = reports
-    .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
-    .map((r) => r.tokenEstimate!.tokens)
-    .sort((a, b) => b - a);
-  if (estimates.length > 0) {
-    const total = estimates.reduce((sum, n) => sum + n, 0);
-    printOk(
-      `Estimated tool tokens for this selection: ~${total} (ESTIMATE: chars/4 across ${estimates.length} server(s); not a tokenizer measurement)`,
-    );
-    if (total > tokenBudget) {
-      const perServer = reports
-        .filter((r) => r.agentId === firstAgent && r.tokenEstimate)
-        .sort((a, b) => b.tokenEstimate!.tokens - a.tokenEstimate!.tokens)
-        .map((r) => `${r.entryId} (~${r.tokenEstimate!.tokens})`);
-      printWarn(
-        `Estimated tool tokens ~${total} exceed the budget ${tokenBudget}. Largest: ${perServer.join(', ')}. Drop the largest server or raise --token-budget.`,
-      );
-    }
+  const budget = summarizeToolBudget(reports, tokenBudget);
+  if (budget.info !== undefined) {
+    printOk(budget.info);
+    if (budget.warn !== undefined) printWarn(budget.warn);
   } else if (opts.live) {
     printOk('Estimated tool tokens: unavailable (no tools/list succeeded).');
   }
