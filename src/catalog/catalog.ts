@@ -336,6 +336,22 @@ export const CATALOG: Catalog = validateCatalog({
       requiresBinaries: [],
       dependencies: [],
     },
+    {
+      id: 'event-compiler',
+      name: 'Event Compiler',
+      description:
+        "Compile a Devpost, MLH or organiser event page into RUBRIC.md (exact criteria, weights, timezone-correct deadlines, submission fields, video limits, AI and pre-existing-code policy, every claim sourced) and PLAN.md (each criterion mapped to demo evidence). Records the rubric model it found. Stops when rubric data cannot be retrieved; never infers criteria.",
+      categories: ['hackathon', 'planning'],
+      tags: ['rubric', 'devpost', 'mlh', 'planning'],
+      author: 'hackkit',
+      provenance: 'official',
+      upstream: { kind: 'local', path: 'skills/event-compiler' },
+      verifiedAt: VERIFIED_AT,
+      license: 'MIT',
+      licenseVerified: true,
+      requiresBinaries: [],
+      dependencies: [],
+    },
   ],
   mcpServers: [
     {
@@ -497,6 +513,34 @@ export const CATALOG: Catalog = validateCatalog({
       license: null,
       licenseVerified: false,
       accountNote: 'Requires a Figma account; seat/plan requirements per Figma docs.',
+      requiresBinaries: [],
+      dependencies: [],
+    },
+    {
+      id: 'devpost',
+      name: 'Devpost MCP',
+      description: 'Devpost-hosted MCP server for hackathon data. Roadmap: its tool inventory is not public yet.',
+      categories: ['hackathon'],
+      tags: ['devpost', 'hackathon', 'rubric'],
+      author: 'Devpost',
+      provenance: 'official',
+      install: {
+        kind: 'roadmap',
+        reason:
+          'Publisher verified (OAuth metadata at devpost.com names auth.devpost.com and docs.devpost.com/mcp), but the tool list is only available after sign-in, so no read-tool allowlist can be verified yet. Do not install until it can be.',
+      },
+      auth: {
+        method: 'oauth',
+        envVarNames: [],
+        guidance:
+          'Devpost OAuth at https://devpost.com/mcp. The server declares mcp:read and mcp:write scopes; request read only and never use write tools for submission without explicit confirmation.',
+        scopes: ['mcp:read'],
+      },
+      sourceUrl: 'https://devpost.com/mcp',
+      docsUrl: 'https://docs.devpost.com/mcp',
+      verifiedAt: VERIFIED_AT,
+      license: null,
+      licenseVerified: false,
       requiresBinaries: [],
       dependencies: [],
     },

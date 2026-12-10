@@ -67,6 +67,8 @@ export const McpAuthSchema = z.object({
   method: z.enum(['oauth', 'api-key', 'none', 'oauth-or-api-key']),
   envVarNames: z.array(z.string()),
   guidance: z.string(),
+  /** OAuth scopes to request; write scopes must never be in the default set. */
+  scopes: z.array(z.string()).default([]),
 });
 
 export const McpEntrySchema = z.object({

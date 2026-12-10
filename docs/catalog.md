@@ -101,11 +101,13 @@ Remote skill revisions: Anthropic `anthropics/skills`
 | `vercel` | Vercel | remote http `https://mcp.vercel.com` | oauth | — | ❌ |
 | `firecrawl` | Firecrawl | remote http `https://mcp.firecrawl.dev/v2/mcp-oauth` | oauth-or-api-key (`FIRECRAWL_API_KEY`) | — | ❌ |
 | `figma` | Figma | remote http `https://mcp.figma.com/mcp` | oauth | — | ❌ |
+| `devpost` | Devpost | **roadmap** — publisher verified (OAuth metadata: `auth.devpost.com`, `docs.devpost.com/mcp`), tool list not public; declares `mcp:read`/`mcp:write` scopes, read requested only | oauth | — | ❌ |
 | `stripe` | Stripe | **roadmap** — unverified endpoint/auth, not installable | api-key (`STRIPE_SECRET_KEY`) | — | ❌ |
 
 **Presets** (`src/catalog/presets.ts`): `hackathon-core` (the first-party
 process preset, preselected in interactive init: hackathon-rules-audit,
-scope-to-demo, demo-reliability, pitch-and-submission, sponsor-proof; no MCP -
+scope-to-demo, demo-reliability, pitch-and-submission, sponsor-proof,
+event-compiler; no MCP -
 combine it with any stack preset) · `full-stack-web` (skills:
 frontend-design, react-best-practices, supabase-postgres-best-practices,
 verification-before-completion; MCP: context7, playwright, supabase) ·

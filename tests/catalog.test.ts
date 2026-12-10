@@ -38,7 +38,7 @@ describe('catalog', () => {
     }
   });
 
-  it('contains the eight local hackkit skills', () => {
+  it('contains the nine local hackkit skills', () => {
     for (const id of [
       'hackathon-rules-audit',
       'scope-to-demo',
@@ -48,6 +48,7 @@ describe('catalog', () => {
       'idea-selection',
       'build-provenance',
       'sponsor-proof',
+      'event-compiler',
     ]) {
       const skill = CATALOG.skills.find((s) => s.id === id);
       expect(skill, id).toBeDefined();
@@ -90,6 +91,7 @@ describe('catalog', () => {
       'demo-reliability',
       'pitch-and-submission',
       'sponsor-proof',
+      'event-compiler',
     ]);
     expect(preset.mcpIds).toEqual([]);
     expect(preset.notes).toHaveLength(1);

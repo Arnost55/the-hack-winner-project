@@ -24,6 +24,7 @@ export const PRESETS: Record<string, Preset> = {
       'demo-reliability',
       'pitch-and-submission',
       'sponsor-proof',
+      'event-compiler',
     ],
     mcpIds: [],
     notes: [

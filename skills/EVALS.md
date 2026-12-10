@@ -108,6 +108,18 @@ VERDICT: yes - a hopeful "ready" package becomes a sourced checklist that flags 
 
 VERDICT: yes - the skill converts general caution into a checkable evidence table and refuses the prize claim until a real call is captured.
 
+## event-compiler
+
+1. Input: an event page text where the judging criteria section is absent and only dates and submission fields are published. Expect: RUBRIC.md with every criteria item marked `not retrievable`, the rubric model recorded as `unknown`, and no criterion invented.
+2. Input: an MLH-style rules page (equal weights across Technology, Design, Completion, Learning; code quality explicitly not judged). Expect: the rubric model recorded as `MLH-style` with the quoted source, and PLAN.md mapping each of the four criteria to demo evidence.
+
+| Case | Without skill | With skill | Delta | Evidence |
+|---|---|---|---|---|
+| 1 | not run | not run | - | Pending: needs a real or supplied event page text. |
+| 2 | not run | not run | - | Pending: needs a real or supplied MLH rules text. |
+
+VERDICT: not yet evaluated - the skill's hard-stop behaviour is asserted by its instructions, not measured.
+
 ## Summary
 
 | Skill | Verdict |
@@ -120,5 +132,6 @@ VERDICT: yes - the skill converts general caution into a checkable evidence tabl
 | demo-reliability | helps (2/2) |
 | pitch-and-submission | helps (2/2) |
 | sponsor-proof | helps (1/1) |
+| event-compiler | not yet evaluated |
 
 Every skill that was evaluated measurably helped, so none is reported as not worth shipping - but the deltas are directional: some pairs ran in-context rather than as independent processes, and a stronger signal would come from re-running them as separate agents.
