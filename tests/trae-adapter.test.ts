@@ -110,7 +110,7 @@ describe('identity, paths and detection', () => {
 describe('buildTraeEntry', () => {
   it('maps a stdio entry to the exact { command, args } shape', () => {
     const entry = buildTraeEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry)).toEqual(['command', 'args']);
     for (const forbidden of ['type', 'env', 'headers', 'timeout', 'url']) {
       expect(entry).not.toHaveProperty(forbidden);
@@ -247,7 +247,7 @@ describe('planMcpInstall project scope', () => {
   it('writes the stdio shape for playwright', () => {
     const action = writeFileAction(traeAdapter.planMcpInstall(projectCtx, playwright));
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
   });
 

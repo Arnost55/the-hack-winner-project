@@ -103,7 +103,7 @@ describe('identity, paths and detection', () => {
 describe('buildAugmentEntry', () => {
   it('maps a stdio entry to { command, args } with no type key', () => {
     const entry = buildAugmentEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.prototype.hasOwnProperty.call(entry, 'type')).toBe(false);
     expect(Object.keys(entry)).not.toContain('env');
   });
@@ -262,7 +262,7 @@ describe('planMcpInstall', () => {
     const actions = augmentAdapter.planMcpInstall(projectCtx, playwright);
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(action.content).not.toContain('"type"');
   });

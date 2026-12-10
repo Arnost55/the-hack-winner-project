@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   fetchGitHubSkillFiles,
   fetchLocalSkillFiles,
-  validateSkillFiles,
 } from '../src/installers/skill-installer.js';
+import { validateSkillFiles } from '../src/skills/validation.js';
 import { CATALOG } from '../src/catalog/catalog.js';
 import type { SkillEntry } from '../src/catalog/schema.js';
 import { join, resolve } from 'node:path';

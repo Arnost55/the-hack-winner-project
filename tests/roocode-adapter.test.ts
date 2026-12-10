@@ -104,9 +104,9 @@ describe('paths, detection, and identity', () => {
 describe('buildRooEntry', () => {
   it('maps a stdio entry (playwright) to { command, args } with NO type key', () => {
     const entry = buildRooEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(entry.command).toBe('npx');
-    expect(entry.args).toEqual(['@playwright/mcp@latest']);
+    expect(entry.args).toEqual(['@playwright/mcp@0.0.86']);
     expect(Object.prototype.hasOwnProperty.call(entry, 'type')).toBe(false);
     expect(entry).not.toHaveProperty('type');
   });
@@ -264,7 +264,7 @@ describe('planMcpInstall project scope', () => {
       mcpServers: Record<string, Record<string, unknown>>;
     };
     expect(parsed).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(parsed.mcpServers['playwright']).not.toHaveProperty('type');
   });

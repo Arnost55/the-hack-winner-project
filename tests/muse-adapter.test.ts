@@ -111,7 +111,7 @@ describe('buildMuseEntry', () => {
     expect(entry).toEqual({
       transport: 'stdio',
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
     expect(Object.keys(entry).sort()).toEqual(['args', 'command', 'transport']);
   });
@@ -267,7 +267,7 @@ describe('planMcpInstall user scope', () => {
     expect(JSON.parse(action.content)).toEqual({
       schema_version: 1,
       mcp_servers: {
-        playwright: { transport: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { transport: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });

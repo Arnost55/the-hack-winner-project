@@ -108,7 +108,7 @@ describe('buildJunieEntry', () => {
 
   it('maps a stdio entry (playwright) to { command, args } with no extra keys', () => {
     const entry = buildJunieEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry)).toEqual(['command', 'args']);
     expect('env' in entry).toBe(false);
     expect('headers' in entry).toBe(false);
@@ -271,7 +271,7 @@ describe('planMcpInstall', () => {
     const actions = junieAdapter.planMcpInstall(projectCtx, playwright);
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(action.content).not.toContain('"env"');
   });

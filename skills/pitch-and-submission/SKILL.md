@@ -1,6 +1,6 @@
 ---
 name: pitch-and-submission
-description: Prepare the hackathon pitch, demo script and submission package: README, screenshots or video outline and a rules checklist. Use when packaging a submission or rehearsing the final pitch.
+description: "Prepare the hackathon pitch, demo script and submission package: README, screenshots or video outline and a rules checklist. Use when packaging a submission or rehearsing the final pitch."
 ---
 
 # Pitch and Submission

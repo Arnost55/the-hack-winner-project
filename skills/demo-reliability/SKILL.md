@@ -1,6 +1,6 @@
 ---
 name: demo-reliability
-description: Make a hackathon demo reliable: rehearse the golden path, pin fallbacks, disclose mocks and seed data, and build an offline backup. Use before judging demos or whenever the live demo must not fail.
+description: "Make a hackathon demo reliable: rehearse the golden path, pin fallbacks, disclose mocks and seed data, and build an offline backup. Use before judging demos or whenever the live demo must not fail."
 ---
 
 # Demo Reliability

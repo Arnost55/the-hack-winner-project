@@ -105,7 +105,7 @@ describe('buildCommandCodeEntry', () => {
     expect(entry).toEqual({
       transport: 'stdio',
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
     expect(entry).not.toHaveProperty('type');
     expect(JSON.stringify(entry)).not.toContain('sse');
@@ -225,7 +225,7 @@ describe('planMcpInstall', () => {
     expect(action.path).toBe(join(homeDir, '.commandcode', 'mcp.json'));
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { transport: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { transport: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
     expect(warnMessages(actions).some((m) => m.toLowerCase().includes('trust'))).toBe(false);

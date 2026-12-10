@@ -16,9 +16,10 @@ import type { AgentAdapter, InstallContext } from './types.js';
  *   `readInstalled().skills` is always `[]`.
  * - MCP, user scope: `<homeDir>/.continue/config.yaml` (the CLI default;
  *   `cn --config` can override it, but this adapter targets the default).
- *   `config.yaml` is a large YAML document. hackkit has no YAML parser (and
- *   deliberately adds no new dependency: smol-toml parses TOML, not YAML),
- *   so merging an entry into its `mcpServers:` list safely is impossible.
+ *   `config.yaml` is a large YAML document. hackkit does have a YAML parser
+ *   (SKILL.md frontmatter is parsed in src/skills/validation.ts), but this
+ *   adapter's YAML output is still hand-built strings, so merging an entry
+ *   into its `mcpServers:` list safely is impossible.
  *   User-scope MCP install/remove is therefore warn-only: zero writes, with a
  *   ready-to-paste snippet.
  * - MCP, project scope: `<projectRoot>/.continue/mcpServers/*.yaml` is a
@@ -350,8 +351,9 @@ export const continueAdapter: AgentAdapter = {
   },
 
   async validateConfig(path) {
-    // Honest and simple: Continue config is YAML and hackkit has no YAML
-    // parser (no new dependency). A directory (project mcpServers/) or an
+    // Honest and simple: Continue config is YAML, and this adapter does not
+    // parse it (SKILL.md frontmatter is parsed in src/skills/validation.ts).
+    // A directory (project mcpServers/) or an
     // existing config.yaml is accepted as-is; an absent path means nothing is
     // configured yet. Only an unreadable path is reported as an error.
     try {

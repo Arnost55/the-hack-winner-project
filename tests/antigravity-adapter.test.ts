@@ -133,7 +133,7 @@ describe('buildAntigravityEntry', () => {
 
   it('maps a stdio entry (playwright) to { command, args } only — no type/transport/serverUrl keys', () => {
     const entry = buildAntigravityEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     const keys = Object.keys(entry);
     expect(keys).not.toContain('type');
     expect(keys).not.toContain('transport');
@@ -187,7 +187,7 @@ describe('mergeAntigravityMcpJson', () => {
 
   it('treats a deep-equal entry with different key order as unchanged', () => {
     const existingText = JSON.stringify({
-      mcpServers: { playwright: { args: ['@playwright/mcp@latest'], command: 'npx' } },
+      mcpServers: { playwright: { args: ['@playwright/mcp@0.0.86'], command: 'npx' } },
     });
     const { changed } = mergeAntigravityMcpJson(
       existingText,
@@ -297,7 +297,7 @@ describe('planMcpInstall project scope', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });
@@ -350,7 +350,7 @@ describe('planMcpInstall user scope', () => {
     expect(action.path).toBe(join(homeDir, '.gemini', 'config', 'mcp_config.json'));
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });

@@ -125,7 +125,7 @@ describe('buildAmpEntry', () => {
 
   it('maps a stdio entry (playwright) to { command, args } with no type/env', () => {
     const entry = buildAmpEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry).sort()).toEqual(['args', 'command']);
     expect(entry).not.toHaveProperty('type');
     expect(entry).not.toHaveProperty('env');
@@ -257,7 +257,7 @@ describe('planMcpInstall project scope', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       'amp.mcpServers': {
-        playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });

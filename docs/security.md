@@ -10,8 +10,9 @@ risks that remain. Design references: `src/installers/skill-installer.ts`,
 - **Pinned revisions.** Remote skills install only from an exact 40-hex
   commit SHA recorded in the catalog and copied into `hackkit.lock.json`
   (enforced by the schema regex). No branch/tag/`latest` chasing. MCP stdio
-  entries pin the package name; note `playwright` currently uses
-  `@playwright/mcp@latest` — a known, visible exception.
+  entries pin an exact package version (e.g. `@playwright/mcp@0.0.86`);
+  `tests/catalog-pins.test.ts` rejects floating tags. Bumping a pin is a
+  reviewed change like any other.
 - **Integrity hashes in state.** `~/.hackkit/state.json` records SHA-256
   content hashes of written files per adapter, enabling drift detection
   (`doctor` L5) and the modified-after-install warning on removal.
@@ -79,17 +80,25 @@ risks that remain. Design references: `src/installers/skill-installer.ts`,
 
 ## `doctor` live checks
 
-Offline `doctor` (L1–L5) is static: presence, parseability, manifest/lock
-agreement, skill validity, hash drift. Live checks are **opt-in** via
-`--live`:
+Offline `doctor` (L1–L5) is static: presence, parseability, runtime availability,
+auth requirements, hash drift against `state.json`. Live checks are **opt-in**
+via `--live` and are L6:
 
 - **15s default timeout** per server handshake.
 - Only `initialize` + `tools/list` — read-only protocol messages. **Never**
-  calls tools or mutates anything on the server.
-- Level 6 is reported **only** when a handshake actually completes. A server
-  awaiting in-agent OAuth may fail L6; that is a sign-in pending state, not
-  a hackkit misconfiguration. (Implementation note: `doctor` is specified
-  here as the target behaviour; see README for current status.)
+  calls tools or mutates anything on the server. A safe probe (invoking a tool)
+  is **not performed today**: `doctor` prints `safe probe: not performed`.
+- Level 6 is reported **only** when a handshake actually completes. A successful
+  `tools/list` proves the server responded and listed tools; it does **not**
+  prove any particular tool works against a real account. Authentication is
+  completed in the agent, never by hackkit.
+- A server awaiting in-agent OAuth may fail L6; that is a sign-in pending state,
+  not a hackkit misconfiguration.
+
+The levels are the same for skills and MCP servers: L1 config present, L2 valid,
+L3 runtime, L4 auth (MCP only; skills report `not-required`), L5 drift
+(`match` / `drift` / `no-baseline` / `n/a`), L6 live handshake. Exit status is
+driven by L1–L3 only; drift and handshake are reported, not fatal.
 
 ## Residual risks
 

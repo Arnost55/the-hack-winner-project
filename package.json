@@ -34,21 +34,23 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "lint:upstream-skills": "tsx scripts/lint-upstream-skills.ts",
     "dev": "tsx src/cli/index.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
-    "commander": "^15",
     "@inquirer/prompts": "^9",
-    "zod": "^4",
-    "smol-toml": "^1"
+    "commander": "^15",
+    "smol-toml": "^1",
+    "yaml": "^2.9.1",
+    "zod": "^4"
   },
   "devDependencies": {
-    "typescript": "^5",
-    "vitest": "^3",
     "@types/node": "^22",
-    "tsx": "^4"
+    "tsx": "^4",
+    "typescript": "^5",
+    "vitest": "^3"
   }
 }

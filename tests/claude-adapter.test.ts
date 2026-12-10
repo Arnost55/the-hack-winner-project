@@ -100,7 +100,7 @@ describe('buildClaudeEntry', () => {
     expect(buildClaudeEntry(playwright)).toEqual({
       type: 'stdio',
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
   });
 
@@ -248,7 +248,7 @@ describe('planMcpInstall project scope', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });
@@ -310,7 +310,7 @@ describe('planMcpInstall user scope', () => {
     );
     if (!action) throw new Error('Expected a run-command action');
     expect(action.args).toContain(
-      JSON.stringify({ type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] }),
+      JSON.stringify({ type: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] }),
     );
   });
 

@@ -215,7 +215,7 @@ describe('buildDeepSeekPatchSnippet', () => {
     expect(snippet).toContain('serverName: playwright');
     expect(snippet).toContain('transport: stdio');
     expect(snippet).toContain('command: npx');
-    expect(snippet).toContain(`args: ['@playwright/mcp@latest']`);
+    expect(snippet).toContain(`args: ['@playwright/mcp@0.0.86']`);
     expect(snippet).not.toContain('url:');
     expect(snippet).not.toContain('env');
   });
@@ -284,7 +284,7 @@ describe('planMcpInstall (warn-only, both scopes)', () => {
     expect(all).toContain('id: mcp-playwright');
     expect(all).toContain('transport: stdio');
     expect(all).toContain('command: npx');
-    expect(all).toContain(`args: ['@playwright/mcp@latest']`);
+    expect(all).toContain(`args: ['@playwright/mcp@0.0.86']`);
     expect(all).not.toContain('url:');
     expect(all).not.toContain('headers');
     // env appears only in the !!js process.env.NAME guidance, never as a config block

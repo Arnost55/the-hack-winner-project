@@ -134,7 +134,7 @@ describe('buildKiroEntry', () => {
     const entry = buildKiroEntry(playwright);
     expect(entry).toEqual({
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
     expect('type' in entry).toBe(false);
     expect('url' in entry).toBe(false);
@@ -190,7 +190,7 @@ describe('mergeKiroMcpJson', () => {
 
   it('treats a deep-equal entry with different key order as unchanged', () => {
     const existingText = JSON.stringify({
-      mcpServers: { playwright: { args: ['@playwright/mcp@latest'], command: 'npx' } },
+      mcpServers: { playwright: { args: ['@playwright/mcp@0.0.86'], command: 'npx' } },
     });
     const { changed } = mergeKiroMcpJson(existingText, 'playwright', buildKiroEntry(playwright));
     expect(changed).toBe(false);
@@ -302,7 +302,7 @@ describe('planMcpInstall', () => {
     const actions = kiroAdapter.planMcpInstall(projectCtx, playwright);
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(action.content).not.toContain('"type"');
   });

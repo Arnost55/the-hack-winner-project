@@ -10,7 +10,6 @@ export interface FetchedFile {
 const MAX_FILE_BYTES = 2_000_000;
 const MAX_TOTAL_BYTES = 10_000_000;
 const MAX_FILE_COUNT = 200;
-const MAX_DESCRIPTION_LENGTH = 1024;
 
 type FetchImpl = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -201,37 +200,4 @@ export async function fetchLocalSkillFiles(
   await walk(rootAbs, '');
   assertWithinLimits(files, (f) => Buffer.byteLength(f.content, 'utf8'));
   return files;
-}
-
-/**
- * Validate fetched skill files: a SKILL.md at the root with YAML frontmatter
- * containing non-empty `name` and `description` (description <= 1024 chars).
- * Throws on any violation.
- */
-export function validateSkillFiles(files: FetchedFile[]): void {
-  const skillMd = files.find((f) => f.relativePath === 'SKILL.md');
-  if (!skillMd) {
-    throw new Error('Skill is missing SKILL.md at its root');
-  }
-  const content = skillMd.content;
-  if (!content.startsWith('---')) {
-    throw new Error('SKILL.md must start with YAML frontmatter (---)');
-  }
-  const end = content.indexOf('\n---', 3);
-  if (end === -1) {
-    throw new Error('SKILL.md frontmatter is not terminated');
-  }
-  const frontmatter = content.slice(3, end);
-
-  const nameMatch = /^name:\s*(.+)$/m.exec(frontmatter);
-  if (!nameMatch || !nameMatch[1].trim()) {
-    throw new Error('SKILL.md frontmatter is missing a non-empty "name"');
-  }
-  const descMatch = /^description:\s*(.+)$/m.exec(frontmatter);
-  if (!descMatch || !descMatch[1].trim()) {
-    throw new Error('SKILL.md frontmatter is missing a non-empty "description"');
-  }
-  if (descMatch[1].trim().length > MAX_DESCRIPTION_LENGTH) {
-    throw new Error(`SKILL.md description exceeds ${MAX_DESCRIPTION_LENGTH} characters`);
-  }
 }

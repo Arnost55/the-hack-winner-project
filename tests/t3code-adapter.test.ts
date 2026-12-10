@@ -125,7 +125,7 @@ describe('assertValidServerName', () => {
 describe('buildT3Entry', () => {
   it('maps a stdio entry to { command, args } with no type key', () => {
     const entry = buildT3Entry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(entry).not.toHaveProperty('type');
   });
 
@@ -275,7 +275,7 @@ describe('planMcpInstall user scope', () => {
     const actions = t3codeAdapter.planMcpInstall(userCtx, playwright);
     const action = writeFileAction(actions, settingsPath);
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
   });
 

@@ -115,10 +115,10 @@ describe('buildOpenCodeEntry', () => {
     expect(entry).not.toHaveProperty('oauth');
   });
 
-  it('maps a stdio entry (playwright) to { type: "local", command: ["npx", "@playwright/mcp@latest"] }', () => {
+  it('maps a stdio entry (playwright) to { type: "local", command: ["npx", "@playwright/mcp@0.0.86"] }', () => {
     expect(buildOpenCodeEntry(playwright)).toEqual({
       type: 'local',
-      command: ['npx', '@playwright/mcp@latest'],
+      command: ['npx', '@playwright/mcp@0.0.86'],
     });
   });
 
@@ -267,7 +267,7 @@ describe('planMcpInstall project scope', () => {
     expect(JSON.parse(action.content)).toEqual({
       mcp: {
         servers: {
-          playwright: { type: 'local', command: ['npx', '@playwright/mcp@latest'] },
+          playwright: { type: 'local', command: ['npx', '@playwright/mcp@0.0.86'] },
         },
       },
     });

@@ -110,7 +110,7 @@ describe('buildDevinEntry', () => {
 
   it('maps a stdio entry (playwright) to exactly { command: "npx", args }', () => {
     const entry = buildDevinEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry).sort()).toEqual(['args', 'command']);
   });
 
@@ -289,7 +289,7 @@ describe('planMcpInstall project scope', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });

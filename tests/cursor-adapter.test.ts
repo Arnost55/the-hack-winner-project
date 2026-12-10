@@ -116,7 +116,7 @@ describe('buildCursorEntry', () => {
     expect(entry).toEqual({
       type: 'stdio',
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
     expect(entry['type']).toBe('stdio');
     expect(entry).not.toHaveProperty('envFile');
@@ -272,7 +272,7 @@ describe('planMcpInstall', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
     expectNoEnvRefs(action.content);

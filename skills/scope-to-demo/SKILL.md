@@ -1,6 +1,6 @@
 ---
 name: scope-to-demo
-description: Cut a hackathon idea down to a demonstrable scope: pick the core flow, freeze features, and plan a demo script. Use when time is short, scope is creeping, or deciding what to build versus mock.
+description: "Cut a hackathon idea down to a demonstrable scope: pick the core flow, freeze features, and plan a demo script. Use when time is short, scope is creeping, or deciding what to build versus mock."
 ---
 
 # Scope to Demo

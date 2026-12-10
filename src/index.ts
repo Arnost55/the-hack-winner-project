@@ -48,9 +48,14 @@ export { redactSecrets } from './security/redact.js';
 export {
   fetchGitHubSkillFiles,
   fetchLocalSkillFiles,
-  validateSkillFiles,
 } from './installers/skill-installer.js';
 export type { FetchedFile } from './installers/skill-installer.js';
+export { parseSkillFrontmatter, validateSkillFiles } from './skills/validation.js';
+export type {
+  SkillFrontmatter,
+  SkillValidationOptions,
+  SkillValidationResult,
+} from './skills/validation.js';
 export { runDoctor } from './cli/doctor.js';
 export type { DoctorEntryReport } from './cli/doctor.js';
 export { buildProgram, CliError, CancelledError } from './cli/cli.js';

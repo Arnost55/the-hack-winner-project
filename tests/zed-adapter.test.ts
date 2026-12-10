@@ -98,7 +98,7 @@ describe('paths and detection', () => {
 describe('buildZedEntry', () => {
   it('maps a stdio entry (playwright) to { command, args } with no type/env keys', () => {
     const entry = buildZedEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry).sort()).toEqual(['args', 'command']);
   });
 
@@ -229,7 +229,7 @@ describe('planMcpInstall', () => {
     expect(action.baseHash).toBeNull();
     const parsed = JSON.parse(action.content) as Record<string, unknown>;
     expect(parsed).toEqual({
-      context_servers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      context_servers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(parsed).not.toHaveProperty('mcpServers');
     expect(action.redactedDiff).toContain('context_servers.playwright');

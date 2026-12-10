@@ -42,8 +42,9 @@ import type { AgentAdapter, InstallContext } from './types.js';
  *        machine-edit procedure, verified against a pinned dsh release.
  *   Until then `planMcpInstall`/`planRemoveMcp` return warn actions only —
  *   zero writes anywhere — and `buildDeepSeekPatchSnippet` produces a
- *   ready-to-paste patch block (plain string building; no YAML parser by
- *   design, and no new dependency) for the user to merge manually into their
+ *   ready-to-paste patch block (plain string building: this adapter's YAML
+ *   output is still hand-built strings, though SKILL.md frontmatter is parsed
+ *   in src/skills/validation.ts) for the user to merge manually into their
  *   `cordis.patch.yml`.
  * - Snippet safety: `command` is the schema-constrained literal `npx` and
  *   `url` is schema-validated, so both are emitted as plain YAML scalars;

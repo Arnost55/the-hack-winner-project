@@ -111,12 +111,12 @@ describe('buildClineEntry', () => {
   it('maps a stdio entry to the exact nested transport shape', () => {
     const entry = buildClineEntry(playwright);
     expect(entry).toEqual({
-      transport: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+      transport: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
     });
     const transport = entry['transport'] as Record<string, unknown>;
     expect(transport['type']).toBe('stdio');
     expect(transport['command']).toBe('npx');
-    expect(transport['args']).toEqual(['@playwright/mcp@latest']);
+    expect(transport['args']).toEqual(['@playwright/mcp@0.0.86']);
     // No flat top-level command/args, no forbidden keys.
     expect(entry).not.toHaveProperty('command');
     expect(entry).not.toHaveProperty('args');
@@ -304,7 +304,7 @@ describe('planMcpInstall user scope', () => {
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
         playwright: {
-          transport: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+          transport: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@0.0.86'] },
         },
       },
     });

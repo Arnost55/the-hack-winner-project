@@ -107,7 +107,7 @@ describe('buildCopilotEntry', () => {
     expect(buildCopilotEntry(playwright)).toEqual({
       type: 'stdio',
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
       tools: ['*'],
     });
   });
@@ -255,7 +255,7 @@ describe('planMcpInstall', () => {
         playwright: {
           type: 'stdio',
           command: 'npx',
-          args: ['@playwright/mcp@latest'],
+          args: ['@playwright/mcp@0.0.86'],
           tools: ['*'],
         },
       },

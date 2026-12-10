@@ -79,14 +79,14 @@ Remote skill revisions: Anthropic `anthropics/skills`
 | Skill | Author | Provenance | Upstream | License | Lic ✅ |
 |---|---|---|---|---|---|
 | `frontend-design` | Anthropic | official | anthropics/skills @ `c82f95bc…559ce0` `skills/frontend-design` | Apache-2.0 | ✅ |
-| `webapp-testing` | Anthropic | official | anthropics/skills @ `c82f95bc…559ce0` `skills/webapp-testing` (needs `python3`; dep `playwright-mcp`) | — | ❌ |
-| `mcp-builder` | Anthropic | official | anthropics/skills @ `c82f95bc…559ce0` `skills/mcp-builder` | — | ❌ |
+| `webapp-testing` | Anthropic | official | anthropics/skills @ `c82f95bc…559ce0` `skills/webapp-testing` (needs `python3`; dep `playwright-mcp`) | Apache-2.0 | ✅ |
+| `mcp-builder` | Anthropic | official | anthropics/skills @ `c82f95bc…559ce0` `skills/mcp-builder` | Apache-2.0 | ✅ |
 | `react-best-practices` | Vercel Labs | community | vercel-labs/agent-skills @ `5a37a632…92efb` `skills/react-best-practices` | — | ❌ |
 | `web-design-guidelines` | Vercel Labs | community | vercel-labs/agent-skills @ `5a37a632…92efb` `skills/web-design-guidelines` | — | ❌ |
-| `supabase` | Supabase | official | supabase/agent-skills @ `c9be0e93…e7d7` `skills/supabase` (dep `supabase-mcp`) | MIT | ❌ |
-| `supabase-postgres-best-practices` | Supabase | official | supabase/agent-skills @ `c9be0e93…e7d7` `skills/supabase-postgres-best-practices` (dep `supabase-mcp`) | MIT | ❌ |
-| `systematic-debugging` | obra (Superpowers) | community | obra/superpowers @ `22f0b463…035526f7` `skills/systematic-debugging` | MIT | ❌ |
-| `verification-before-completion` | obra (Superpowers) | community | obra/superpowers @ `22f0b463…035526f7` `skills/verification-before-completion` | MIT | ❌ |
+| `supabase` | Supabase | official | supabase/agent-skills @ `c9be0e93…e7d7` `skills/supabase` (dep `supabase-mcp`) | MIT | ✅ |
+| `supabase-postgres-best-practices` | Supabase | official | supabase/agent-skills @ `c9be0e93…e7d7` `skills/supabase-postgres-best-practices` (dep `supabase-mcp`) | MIT | ✅ |
+| `systematic-debugging` | obra (Superpowers) | community | obra/superpowers @ `22f0b463…035526f7` `skills/systematic-debugging` | MIT | ✅ |
+| `verification-before-completion` | obra (Superpowers) | community | obra/superpowers @ `22f0b463…035526f7` `skills/verification-before-completion` | MIT | ✅ |
 | `hackathon-rules-audit` | hackkit | official | local `skills/hackathon-rules-audit` | MIT | ✅ |
 | `scope-to-demo` | hackkit | official | local `skills/scope-to-demo` | MIT | ✅ |
 | `demo-reliability` | hackkit | official | local `skills/demo-reliability` | MIT | ✅ |
@@ -95,7 +95,7 @@ Remote skill revisions: Anthropic `anthropics/skills`
 | MCP server | Author | Install | Auth (env names) | License | Lic ✅ |
 |---|---|---|---|---|---|
 | `context7` | Upstash | remote http `https://mcp.context7.com/mcp` | oauth | — | ❌ |
-| `playwright` | Microsoft | stdio `npx @playwright/mcp@latest` (package `@playwright/mcp`) | none | — | ❌ |
+| `playwright` | Microsoft | stdio `npx @playwright/mcp@0.0.86` (package `@playwright/mcp`) | none | Apache-2.0 | ✅ |
 | `github` | GitHub | remote http `https://api.githubcopilot.com/mcp` | oauth | — | ❌ |
 | `supabase` | Supabase | remote http `https://mcp.supabase.com/mcp` | oauth | — | ❌ |
 | `vercel` | Vercel | remote http `https://mcp.vercel.com` | oauth | — | ❌ |

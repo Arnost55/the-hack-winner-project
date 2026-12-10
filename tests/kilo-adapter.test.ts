@@ -123,7 +123,7 @@ describe('buildKiloEntry', () => {
 
   it('maps a stdio entry (playwright) to an argv array without -y', () => {
     const entry = buildKiloEntry(playwright);
-    expect(entry).toEqual({ type: 'local', command: ['npx', '@playwright/mcp@latest'] });
+    expect(entry).toEqual({ type: 'local', command: ['npx', '@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry).sort()).toEqual(['command', 'type']);
     expect((entry['command'] as string[])[0]).toBe('npx');
     expect(entry['command'] as string[]).not.toContain('-y');
@@ -275,7 +275,7 @@ describe('planMcpInstall', () => {
     const action = writeFileAction(actions, join(projectRoot, 'kilo.json'));
     expect(action.baseHash).toBeNull();
     expect(JSON.parse(action.content)).toEqual({
-      mcp: { servers: { playwright: { type: 'local', command: ['npx', '@playwright/mcp@latest'] } } },
+      mcp: { servers: { playwright: { type: 'local', command: ['npx', '@playwright/mcp@0.0.86'] } } },
     });
   });
 

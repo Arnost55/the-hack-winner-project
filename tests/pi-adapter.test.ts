@@ -86,7 +86,7 @@ describe('paths and detection', () => {
 describe('buildPiEntry', () => {
   it('maps a stdio entry (playwright) to { command, args } with no type key', () => {
     const entry = buildPiEntry(playwright);
-    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@latest'] });
+    expect(entry).toEqual({ command: 'npx', args: ['@playwright/mcp@0.0.86'] });
     expect(Object.keys(entry)).toEqual(['command', 'args']);
     expect(entry).not.toHaveProperty('type');
     expect(entry).not.toHaveProperty('env');
@@ -148,7 +148,7 @@ describe('mergePiMcpJson', () => {
 
   it('treats a deep-equal entry with different key order as unchanged', () => {
     const existingText = JSON.stringify({
-      mcpServers: { playwright: { args: ['@playwright/mcp@latest'], command: 'npx' } },
+      mcpServers: { playwright: { args: ['@playwright/mcp@0.0.86'], command: 'npx' } },
     });
     const { changed } = mergePiMcpJson(existingText, 'playwright', buildPiEntry(playwright));
     expect(changed).toBe(false);
@@ -216,7 +216,7 @@ describe('planMcpInstall', () => {
     const actions = piAdapter.planMcpInstall(projectCtx, playwright);
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
-      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest'] } },
+      mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] } },
     });
     expect(action.content).not.toContain('"type"');
     expect(warnMessages(actions)[0]).toContain('trusted');

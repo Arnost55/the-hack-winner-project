@@ -109,7 +109,7 @@ describe('buildContinueServerYaml', () => {
     expect(yaml).toContain('  - name: "playwright"');
     expect(yaml).toContain('    command: "npx"');
     expect(yaml).toContain('    args:');
-    expect(yaml).toContain('      - "@playwright/mcp@latest"');
+    expect(yaml).toContain('      - "@playwright/mcp@0.0.86"');
     expect(yaml.endsWith('\n')).toBe(true);
   });
 

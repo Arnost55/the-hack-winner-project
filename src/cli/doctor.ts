@@ -5,7 +5,14 @@ import { CATALOG } from '../catalog/catalog.js';
 import type { McpEntry, SkillEntry } from '../catalog/schema.js';
 import { getAdapter } from '../adapters/registry.js';
 import type { InstallContext } from '../adapters/types.js';
+import type { LockEntry } from '../manifest/schema.js';
+import type { ManagedState } from '../manifest/state.js';
+import { hashFileIfExists } from '../planner/plan.js';
 import { redactSecrets } from '../security/redact.js';
+import { parseSkillFrontmatter } from '../skills/validation.js';
+
+/** L5 outcome: on-disk content vs the machine-local baseline recorded at install time. */
+export type DriftLevel = 'match' | 'drift' | 'no-baseline' | 'n/a';
 
 export interface DoctorEntryReport {
   agentId: string;
@@ -16,7 +23,14 @@ export interface DoctorEntryReport {
   level3RuntimeOk: boolean | null;
   level3Detail: string;
   level4Auth: 'complete' | 'action-required' | 'not-required' | 'unknown';
-  level5Handshake?: 'passed' | 'failed' | 'skipped';
+  /** L5: on-disk hashes vs state.json (skills). MCP drift (tools/list) is not implemented yet. */
+  level5Drift?: DriftLevel;
+  /** L6: live MCP handshake (initialize + tools/list); opt-in via --live. */
+  level6Handshake?: 'passed' | 'failed' | 'skipped';
+  /** True when hackkit.lock.json records this entry id (hackkit generated the config). */
+  configGenerated?: boolean;
+  /** doctor never invokes any tool, so this is always 'not-performed'. */
+  safeProbe: 'not-performed';
   detail: string[];
 }
 
@@ -29,6 +43,10 @@ export interface DoctorOptions {
   mcpIds: string[];
   live: boolean;
   timeoutMs?: number;
+  /** Entries from hackkit.lock.json keyed by entry id; drives `configGenerated`. */
+  lockEntries?: Record<string, LockEntry>;
+  /** Machine-local managed state (<home>/.hackkit/state.json); drives L5 drift. */
+  state?: ManagedState | null;
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -79,25 +97,60 @@ export function resolveOnPath(name: string): boolean {
   return false;
 }
 
-/** Simple `---` frontmatter parse: true when non-empty name+description present. */
-function skillFrontmatterValid(content: string): boolean {
-  if (!content.startsWith('---')) return false;
-  const end = content.indexOf('\n---', 3);
-  if (end === -1) return false;
-  const fm = content.slice(3, end);
-  const name = /^name:\s*(.+)$/m.exec(fm)?.[1]?.trim() ?? '';
-  const desc = /^description:\s*(.+)$/m.exec(fm)?.[1]?.trim() ?? '';
-  return name.length > 0 && desc.length > 0;
-}
-
 function envPresenceDetail(entry: McpEntry): string[] {
   return entry.auth.envVarNames.map((n) => `env ${n}: ${process.env[n] !== undefined ? 'set' : 'not set'}`);
+}
+
+/**
+ * L5 for skills: compare the sha256 of every file recorded in
+ * state.json's contentHashes for this agent/entry against what is on disk.
+ * Any missing baseline (no state, no hashes, no recorded file) or any changed
+ * file is reported honestly: 'drift' only when a baseline exists and differs.
+ */
+async function checkSkillDrift(
+  ctx: InstallContext,
+  agentId: string,
+  skill: SkillEntry,
+  state: ManagedState | null,
+): Promise<{ level: DriftLevel; detail: string[] }> {
+  const detail: string[] = [];
+  const meta = state?.installs[agentId]?.[skill.id];
+  const hashes = meta?.contentHashes;
+  if (!hashes || Object.keys(hashes).length === 0) {
+    detail.push('L5: no baseline (no content hashes in state.json for this entry)');
+    return { level: 'no-baseline', detail };
+  }
+  const adapter = getAdapter(agentId)!;
+  const baseDir = join(adapter.skillsDir(ctx), skill.id);
+  const changed: string[] = [];
+  const missing: string[] = [];
+  let compared = 0;
+  for (const [relativePath, expected] of Object.entries(hashes).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const actual = await hashFileIfExists(join(baseDir, relativePath));
+    if (actual === null) {
+      missing.push(relativePath);
+      continue;
+    }
+    compared += 1;
+    if (actual !== expected) changed.push(relativePath);
+  }
+  const drifted = [...changed, ...missing];
+  if (drifted.length > 0) {
+    if (changed.length > 0) detail.push(`L5: drift in ${changed.join(', ')}`);
+    if (missing.length > 0) detail.push(`L5: missing on disk: ${missing.join(', ')}`);
+    return { level: 'drift', detail };
+  }
+  detail.push(`L5: ${compared} file(s) match state.json hashes`);
+  return { level: 'match', detail };
 }
 
 async function checkSkill(
   ctx: InstallContext,
   agentId: string,
   skill: SkillEntry,
+  state: ManagedState | null,
 ): Promise<DoctorEntryReport> {
   const detail: string[] = [];
   const adapter = getAdapter(agentId)!;
@@ -108,10 +161,15 @@ async function checkSkill(
 
   let level2: boolean | null = null;
   if (level1) {
-    level2 = skillFrontmatterValid(content);
-    detail.push(
-      level2 ? 'L2: SKILL.md frontmatter has name+description' : 'L2: SKILL.md frontmatter missing name or description',
-    );
+    const validation = parseSkillFrontmatter(content, { expectedName: skill.id });
+    level2 = validation.ok;
+    if (validation.ok) {
+      detail.push('L2: SKILL.md frontmatter is valid');
+    } else {
+      detail.push('L2: SKILL.md frontmatter is invalid');
+      for (const err of validation.errors) detail.push(`L2: ${err}`);
+    }
+    for (const warn of validation.warnings) detail.push(`L2 warning: ${warn}`);
   } else {
     detail.push('L2: n/a (no SKILL.md)');
   }
@@ -126,6 +184,11 @@ async function checkSkill(
         : `missing binaries: ${missing.join(', ')}`;
   detail.push(`L3: ${level3Detail}`);
 
+  const drift = await checkSkillDrift(ctx, agentId, skill, state);
+  detail.push(...drift.detail);
+  detail.push('L4: not applicable (skills carry no auth)');
+  detail.push('L6: not applicable (skills are not MCP servers)');
+
   return {
     agentId,
     entryId: skill.id,
@@ -135,6 +198,8 @@ async function checkSkill(
     level3RuntimeOk: level3,
     level3Detail,
     level4Auth: 'not-required',
+    level5Drift: drift.level,
+    safeProbe: 'not-performed',
     detail,
   };
 }
@@ -428,6 +493,8 @@ async function checkMcp(
       level3RuntimeOk: null,
       level3Detail: 'not applicable at this scope',
       level4Auth: 'unknown',
+      level5Drift: 'n/a',
+      safeProbe: 'not-performed',
       detail,
     };
   }
@@ -480,7 +547,12 @@ async function checkMcp(
     detail.push('L4: configuring does not complete authentication');
   }
 
-  let level5: DoctorEntryReport['level5Handshake'];
+  // L5 for MCP: comparing a declared tools/list against what the server
+  // actually exposes needs a live listing and is a later phase. Say so
+  // instead of implying the config was verified against reality.
+  detail.push('L5: no baseline (MCP tool-list drift is not recorded yet)');
+
+  let level6: DoctorEntryReport['level6Handshake'];
   if (live) {
     let hs: HandshakeResult;
     if (entry.install.kind === 'stdio') {
@@ -490,8 +562,8 @@ async function checkMcp(
     } else {
       hs = { passed: false, detail: 'roadmap entry cannot be handshaked' };
     }
-    level5 = hs.passed ? 'passed' : 'failed';
-    detail.push(`L5: handshake ${level5} — ${hs.detail}`);
+    level6 = hs.passed ? 'passed' : 'failed';
+    detail.push(`L6: handshake ${level6} — ${hs.detail}`);
     // Even a successful live handshake never upgrades oauth/api-key entries:
     // completing authentication happens in the agent, not here.
     if (hs.passed && method === 'none') level4 = 'not-required';
@@ -506,7 +578,9 @@ async function checkMcp(
     level3RuntimeOk: level3,
     level3Detail,
     level4Auth: level4,
-    ...(level5 !== undefined ? { level5Handshake: level5 } : {}),
+    level5Drift: 'no-baseline',
+    ...(level6 !== undefined ? { level6Handshake: level6 } : {}),
+    safeProbe: 'not-performed',
     detail,
   };
 }
@@ -516,6 +590,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
   const ctx: InstallContext = { homeDir: opts.homeDir, projectRoot: opts.projectRoot, scope: opts.scope };
   const skillById = new Map(CATALOG.skills.map((s) => [s.id, s]));
   const mcpById = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
+  const lockEntries = opts.lockEntries ?? {};
+  const state = opts.state ?? null;
   const reports: DoctorEntryReport[] = [];
 
   for (const agentId of opts.agents) {
@@ -523,8 +599,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
     for (const skillId of opts.skillIds) {
       const skill = skillById.get(skillId);
       if (!skill) continue;
+      const configGenerated = Object.prototype.hasOwnProperty.call(lockEntries, skill.id);
       try {
-        reports.push(await checkSkill(ctx, agentId, skill));
+        reports.push({ ...(await checkSkill(ctx, agentId, skill, state)), configGenerated });
       } catch (err) {
         const msg = truncate(err instanceof Error ? err.message : String(err));
         reports.push({
@@ -536,6 +613,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
           level3RuntimeOk: null,
           level3Detail: msg,
           level4Auth: 'unknown',
+          level5Drift: 'no-baseline',
+          configGenerated,
+          safeProbe: 'not-performed',
           detail: [`check failed: ${msg}`],
         });
       }
@@ -543,8 +623,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
     for (const mcpId of opts.mcpIds) {
       const entry = mcpById.get(mcpId);
       if (!entry) continue;
+      const configGenerated = Object.prototype.hasOwnProperty.call(lockEntries, entry.id);
       try {
-        reports.push(await checkMcp(ctx, agentId, entry, opts.live, timeoutMs));
+        reports.push({ ...(await checkMcp(ctx, agentId, entry, opts.live, timeoutMs)), configGenerated });
       } catch (err) {
         const msg = truncate(err instanceof Error ? err.message : String(err));
         reports.push({
@@ -556,7 +637,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
           level3RuntimeOk: null,
           level3Detail: msg,
           level4Auth: 'unknown',
-          ...(opts.live ? { level5Handshake: 'failed' as const } : {}),
+          level5Drift: 'no-baseline',
+          ...(opts.live ? { level6Handshake: 'failed' as const } : {}),
+          configGenerated,
+          safeProbe: 'not-performed',
           detail: [`check failed: ${msg}`],
         });
       }

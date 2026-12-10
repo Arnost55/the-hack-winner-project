@@ -118,7 +118,7 @@ describe('buildGeminiEntry', () => {
     const entry = buildGeminiEntry(playwright);
     expect(entry).toEqual({
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
     expect('url' in entry).toBe(false);
     expect('httpUrl' in entry).toBe(false);
@@ -299,7 +299,7 @@ describe('planMcpInstall', () => {
     const action = writeFileAction(actions);
     expect(JSON.parse(action.content)).toEqual({
       mcpServers: {
-        playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        playwright: { command: 'npx', args: ['@playwright/mcp@0.0.86'] },
       },
     });
   });

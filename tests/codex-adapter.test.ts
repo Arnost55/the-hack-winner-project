@@ -39,7 +39,7 @@ const stdioMcp: McpEntry = makeMcp({
   install: {
     kind: 'stdio',
     command: 'npx',
-    args: ['@playwright/mcp@latest'],
+    args: ['@playwright/mcp@0.0.86'],
     packageName: '@playwright/mcp',
   },
   auth: { method: 'none', envVarNames: [], guidance: '' },
@@ -186,13 +186,13 @@ describe('planMcpInstall (stdio)', () => {
     const content = writeFileAction(actions).content;
     expect(content).toContain('[mcp_servers.playwright]');
     expect(content).toContain('command = "npx"');
-    expect(content).toContain('args = ["@playwright/mcp@latest"]');
+    expect(content).toContain('args = ["@playwright/mcp@0.0.86"]');
 
     const parsed = parse(content) as unknown as Record<string, unknown>;
     const servers = parsed['mcp_servers'] as Record<string, unknown>;
     expect(servers['playwright']).toEqual({
       command: 'npx',
-      args: ['@playwright/mcp@latest'],
+      args: ['@playwright/mcp@0.0.86'],
     });
   });
 
@@ -201,7 +201,7 @@ describe('planMcpInstall (stdio)', () => {
       '# hackkit:managed playwright\n' +
         '[mcp_servers.playwright]\n' +
         'command = "npx"\n' +
-        'args = ["@playwright/mcp@latest"]\n',
+        'args = ["@playwright/mcp@0.0.86"]\n',
     );
   });
 });
@@ -264,7 +264,7 @@ describe('surgical TOML edits', () => {
         install: {
           kind: 'stdio',
           command: 'npx',
-          args: ['@playwright/mcp@latest', '--headless'],
+          args: ['@playwright/mcp@0.0.86', '--headless'],
           packageName: '@playwright/mcp',
         },
       }),
