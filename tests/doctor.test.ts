@@ -501,9 +501,11 @@ function stdioEntry(scriptPath: string): McpEntry {
     ...parsed,
     install: {
       kind: 'stdio',
-      // Quoted because doctor spawns with shell: true on win32 and the node
+      // Quoted only on win32: doctor spawns with shell: true there and the node
       // executable path typically contains spaces (e.g. C:\Program Files\...).
-      command: '"' + process.execPath + '"',
+      // On POSIX it spawns without a shell, so quotes would become part of the
+      // path and fail with ENOENT.
+      command: process.platform === 'win32' ? '"' + process.execPath + '"' : process.execPath,
       args: [scriptPath],
       packageName: 'fake-mcp',
     },
