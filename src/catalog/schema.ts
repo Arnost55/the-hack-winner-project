@@ -88,16 +88,45 @@ export const McpEntrySchema = z.object({
   licenseVerified: z.boolean(),
   accountNote: z.string().optional(),
   billingNote: z.string().optional(),
-  requiresBinaries: z.array(z.string()),
+  requiresBinaries: z.array(z.string()).default([]),
   dependencies: z.array(z.string()),
   /** Ids of MCP servers whose tools overlap this one; a selection keeps only the first in catalog order. */
   conflictsWith: z.array(z.string()).default([]),
+});
+
+export const AGENT_MODEL_PROFILES = ['fast-free', 'fast-cheap', 'balanced'] as const;
+
+/**
+ * A subagent catalog entry. Canonical definitions live at
+ * agents/<id>/AGENT.md (local upstream) and are compiled per adapter by
+ * src/installers/subagent-installer.ts.
+ */
+export const AgentEntrySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().min(1),
+  categories: z.array(z.string()),
+  tags: z.array(z.string()),
+  author: z.string().min(1),
+  provenance: z.enum(['official', 'community']),
+  upstream: SkillUpstreamSchema,
+  sourceUrl: z.string().url().optional(),
+  docsUrl: z.string().url().optional(),
+  verifiedAt: z.string().min(1),
+  license: z.string().nullable(),
+  licenseVerified: z.boolean(),
+  requiresBinaries: z.array(z.string()).default([]),
+  dependencies: z.array(z.string()).default([]),
+  /** Semantic model tier the canonical definition declares. */
+  modelProfile: z.enum(AGENT_MODEL_PROFILES),
 });
 
 export const CatalogSchema = z.object({
   schemaVersion: z.literal(1),
   skills: z.array(SkillEntrySchema),
   mcpServers: z.array(McpEntrySchema),
+  /** Subagent entries; defaulted so catalogs written before subagents still parse. */
+  agents: z.array(AgentEntrySchema).default([]),
 });
 
 export type SkillUpstream = z.infer<typeof SkillUpstreamSchema>;
@@ -110,6 +139,7 @@ export type StdioMcpInstall = z.infer<typeof StdioMcpInstallSchema>;
 export type RoadmapMcpInstall = z.infer<typeof RoadmapMcpInstallSchema>;
 export type McpAuth = z.infer<typeof McpAuthSchema>;
 export type McpEntry = z.infer<typeof McpEntrySchema>;
+export type AgentEntry = z.infer<typeof AgentEntrySchema>;
 export type Catalog = z.infer<typeof CatalogSchema>;
 
 /** Validate an unknown value against the catalog schema, returning typed data or throwing. */

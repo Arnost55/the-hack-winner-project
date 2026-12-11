@@ -77,6 +77,28 @@ risks that remain. Design references: `src/installers/skill-installer.ts`,
   hackkit wrote warn that removal deletes the current (modified) version.
   Claude user-scope removal goes through `claude mcp remove` (see residual
   risks) — hackkit never edits `~/.claude.json`.
+- **Workspace bootstrap.** Marker-scoped edits to `.gitignore`, `AGENTS.md`
+  and `CLAUDE.md`: only lines between the markers
+  (`# >>> hackkit` / `# <<< hackkit` in `.gitignore`,
+  `<!-- hackkit:start -->` / `<!-- hackkit:end -->` in Markdown) are managed,
+  so user content outside the block is preserved byte-for-byte and rules
+  already present outside it are not duplicated. Bootstrap writes go through
+  the same plan engine, so they reuse **backups**, **atomic writes** and the
+  **stale-plan** `baseHash` check above. `git init` is an explicit planned
+  `run-command` action, executed only on apply (in the project root, and only
+  when `.git/` is missing and git is on `PATH`) — never run in `--dry-run`,
+  which writes no files either. The generated `.gitignore` ignores `.env`,
+  `.env.*` (with `!.env.example`), `*.pem` and `*.key`; `AGENTS.md` /
+  `CLAUDE.md` contain a workspace guide, not credentials.
+- **Subagents.** Subagent files are planned through the same engine as skills
+  and MCP configs (pure planners, plan → preview → confirm, backups, atomic
+  writes, stale-plan checks), and `~/.hackkit/state.json` records per-file
+  SHA-256 hashes so `doctor` can report drift and removal can warn about
+  modified files. Only Claude Code and OpenCode have native subagent formats;
+  every other adapter gets a warn-only plan and writes nothing. Subagent
+  definitions carry no credentials: `modelProfile` is a semantic tier, and an
+  OpenCode model slug (never a key) is the only model-related value hackkit can
+  write.
 
 ## `doctor` live checks
 

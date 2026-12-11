@@ -18,6 +18,7 @@ const MANIFEST: ManifestData = {
   agents: ['claude-code'],
   skills: ['frontend-design'],
   mcpServers: ['context7'],
+  subagents: [],
   preset: 'full-stack-web',
   createdAt: '2026-12-09T00:00:00.000Z',
 };

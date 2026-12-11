@@ -1,8 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { delimiter, join, sep } from 'node:path';
+import { parseDocument } from 'yaml';
 import { CATALOG } from '../catalog/catalog.js';
-import type { McpEntry, SkillEntry } from '../catalog/schema.js';
+import type { AgentEntry, McpEntry, SkillEntry } from '../catalog/schema.js';
 import { getAdapter } from '../adapters/registry.js';
 import type { InstallContext } from '../adapters/types.js';
 import { parseLock, serializeLock, type LockData } from '../manifest/manifest.js';
@@ -32,7 +33,7 @@ export interface ToolTokenEstimate {
 export interface DoctorEntryReport {
   agentId: string;
   entryId: string;
-  kind: 'skill' | 'mcp';
+  kind: 'skill' | 'mcp' | 'agent';
   level1ConfigExists: boolean;
   level2Valid: boolean | null;
   level3RuntimeOk: boolean | null;
@@ -65,6 +66,8 @@ export interface DoctorOptions {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
+  /** Catalog subagent ids to check (native agent files only). */
+  subagentIds?: string[];
   live: boolean;
   timeoutMs?: number;
   /**
@@ -235,6 +238,167 @@ async function checkSkill(
     safeProbe: 'not-performed',
     detail,
   };
+}
+
+/** Binary each native-subagent adapter needs on PATH (checked by L3, never executed). */
+const SUBAGENT_RUNTIME_BINARY: Readonly<Record<string, string>> = {
+  'claude-code': 'claude',
+  opencode: 'opencode',
+};
+
+/** Tools a fast council subagent must never have, per adapter serialization. */
+const FORBIDDEN_SUBAGENT_TOOLS = ['WebSearch', 'WebFetch', 'Bash', 'Write', 'Edit'];
+
+/**
+ * Tokens that must appear in the serialized frontmatter to prove a council
+ * subagent has no web/shell/edit access. Claude Code denies by tool name;
+ * OpenCode (V2) denies by permission action.
+ */
+function forbiddenToolTokens(agentId: string): string[] {
+  if (agentId === 'opencode') return ['shell', 'edit', 'webfetch', 'websearch'];
+  return FORBIDDEN_SUBAGENT_TOOLS;
+}
+
+/**
+ * L1-L5 for one subagent entry against one adapter.
+ *
+ * - L1: the native agent file exists in the adapter's agents directory.
+ * - L2: frontmatter parses and declares name/description, a positive integer
+ *   maxTurns, and (for council agents) maxTurns === 1 with no web/shell/edit tools.
+ * - L3: the adapter's runtime binary is on PATH.
+ * - L4: not-required (subagents carry no auth).
+ * - L5: on-disk file hashes vs the state.json baseline.
+ *
+ * doctor never invokes the agent or its model: everything here is static.
+ */
+async function checkAgent(
+  ctx: InstallContext,
+  agentId: string,
+  entry: AgentEntry,
+  state: ManagedState | null,
+): Promise<DoctorEntryReport> {
+  const detail: string[] = [];
+  const adapter = getAdapter(agentId)!;
+
+  if (adapter.subagentSupport !== 'native' || adapter.agentsDir === undefined) {
+    detail.push(
+      `L1: n/a (${adapter.displayName} has no native subagent files by design; nothing is written there)`,
+    );
+    return {
+      agentId,
+      entryId: entry.id,
+      kind: 'agent',
+      level1ConfigExists: true,
+      level2Valid: null,
+      level3RuntimeOk: null,
+      level3Detail: 'not applicable (no native subagent support)',
+      level4Auth: 'not-required',
+      level5Drift: 'n/a',
+      safeProbe: 'not-performed',
+      detail,
+    };
+  }
+
+  const path = join(adapter.agentsDir(ctx), `${entry.id}.md`);
+  const content = readTextIfExists(path);
+  const level1 = content !== null;
+  detail.push(level1 ? `L1: found ${path}` : `L1: missing ${path}`);
+
+  let level2: boolean | null = null;
+  if (content !== null) {
+    const errors: string[] = [];
+    const lines = content.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
+    const close = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+    let fm: Record<string, unknown> | null = null;
+    if (close === -1) {
+      errors.push('missing YAML frontmatter');
+    } else {
+      const doc = parseDocument(lines.slice(1, close).join('\n'));
+      for (const err of doc.errors) errors.push(`invalid YAML: ${err.message.split('\n')[0]}`);
+      if (doc.errors.length === 0) {
+        const raw = doc.toJS() as unknown;
+        if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+          fm = raw as Record<string, unknown>;
+        } else {
+          errors.push('frontmatter is not a mapping');
+        }
+      }
+    }
+    if (fm) {
+      if (typeof fm['name'] !== 'string' || fm['name'].length === 0) errors.push('name is required');
+      if (typeof fm['description'] !== 'string' || fm['description'].length === 0) {
+        errors.push('description is required');
+      }
+      const maxTurns = fm['maxTurns'] ?? fm['steps'];
+      if (typeof maxTurns !== 'number' || !Number.isInteger(maxTurns) || maxTurns < 1) {
+        errors.push('maxTurns must be a positive integer');
+      } else if (entry.id.startsWith('council-') && maxTurns !== 1) {
+        errors.push(`council subagents must be single-shot (maxTurns: 1, got ${maxTurns})`);
+      }
+      if (entry.id.startsWith('council-')) {
+        const tokens = forbiddenToolTokens(agentId);
+        const serialized = content;
+        for (const token of tokens) {
+          if (!serialized.includes(token)) {
+            errors.push(`council subagent does not deny "${token}"`);
+          }
+        }
+      }
+    }
+    level2 = errors.length === 0;
+    detail.push(level2 ? 'L2: subagent frontmatter is valid' : 'L2: subagent frontmatter is invalid');
+    for (const err of errors) detail.push(`L2: ${err}`);
+  } else {
+    detail.push('L2: n/a (no agent file)');
+  }
+
+  const binary = SUBAGENT_RUNTIME_BINARY[agentId];
+  const level3 = binary !== undefined ? resolveOnPath(binary) : false;
+  const level3Detail =
+    binary === undefined
+      ? `no runtime binary known for ${adapter.displayName}`
+      : level3
+        ? `runtime binary "${binary}" found on PATH`
+        : `runtime binary "${binary}" not found on PATH`;
+  detail.push(`L3: ${level3Detail}`);
+  detail.push('L4: not applicable (subagents carry no auth)');
+  detail.push('L6: not applicable (subagents are not MCP servers)');
+  detail.push('safe probe: not performed (doctor never invokes agents or models)');
+
+  const meta = state?.installs[agentId]?.[entry.id];
+  const hashes = meta?.contentHashes;
+  let level5: DriftLevel = 'no-baseline';
+  if (hashes && Object.keys(hashes).length > 0 && content !== null) {
+    const changed: string[] = [];
+    for (const [rel, expected] of Object.entries(hashes)) {
+      const actual = await hashFileIfExists(join(dirnameOf(path), rel));
+      if (actual !== expected) changed.push(rel);
+    }
+    level5 = changed.length > 0 ? 'drift' : 'match';
+    detail.push(level5 === 'match' ? 'L5: file matches state.json hashes' : `L5: drift in ${changed.join(', ')}`);
+  } else {
+    detail.push('L5: no baseline (no content hashes in state.json for this entry)');
+  }
+
+  return {
+    agentId,
+    entryId: entry.id,
+    kind: 'agent',
+    level1ConfigExists: level1,
+    level2Valid: level2,
+    level3RuntimeOk: level3,
+    level3Detail,
+    level4Auth: 'not-required',
+    level5Drift: level5,
+    safeProbe: 'not-performed',
+    detail,
+  };
+}
+
+/** Directory holding a subagent file (its agent file is <dir>/<id>.md). */
+function dirnameOf(path: string): string {
+  const idx = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return idx === -1 ? '.' : path.slice(0, idx);
 }
 
 function mcpLevel1(ctx: InstallContext, agentId: string, entryId: string): boolean {
@@ -759,6 +923,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
   const ctx: InstallContext = { homeDir: opts.homeDir, projectRoot: opts.projectRoot, scope: opts.scope };
   const skillById = new Map(CATALOG.skills.map((s) => [s.id, s]));
   const mcpById = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
+  const agentById = new Map(CATALOG.agents.map((a) => [a.id, a]));
   const lockEntries = opts.lockEntries ?? {};
   const state = opts.state ?? null;
   const reports: DoctorEntryReport[] = [];
@@ -815,6 +980,33 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorEntryReport[
           level4Auth: 'unknown',
           level5Drift: 'no-baseline',
           ...(opts.live ? { level6Handshake: 'failed' as const } : {}),
+          configGenerated,
+          safeProbe: 'not-performed',
+          detail: [`check failed: ${msg}`],
+        });
+      }
+    }
+    for (const subagentId of opts.subagentIds ?? []) {
+      const entry = agentById.get(subagentId);
+      if (!entry) continue;
+      const configGenerated = Object.prototype.hasOwnProperty.call(lockEntries, entry.id);
+      try {
+        reports.push({
+          ...(await checkAgent(ctx, agentId, entry, state)),
+          configGenerated,
+        });
+      } catch (err) {
+        const msg = truncate(err instanceof Error ? err.message : String(err));
+        reports.push({
+          agentId,
+          entryId: entry.id,
+          kind: 'agent',
+          level1ConfigExists: false,
+          level2Valid: null,
+          level3RuntimeOk: null,
+          level3Detail: msg,
+          level4Auth: 'unknown',
+          level5Drift: 'no-baseline',
           configGenerated,
           safeProbe: 'not-performed',
           detail: [`check failed: ${msg}`],

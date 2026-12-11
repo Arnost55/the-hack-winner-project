@@ -36,6 +36,35 @@ is paste-instructed), Generic .agents (skills only; MCP is warn-only by design).
 | DeepSeek Harness (`dsh`) | verified adapter (skills only) — MCP is warn-only by design: hackkit never edits `cordis.patch.yml` (insert is append-not-upsert, duplicate id/serverName crashes the loader, config full-replacement, home layer outranks profile). Plans print a ready-to-paste patch snippet instead. Developer preview (`dsh-v0.2.3-alpha.4` at research time; upstream warns of breaking changes). | `~/.dsh/skills/<id>` (rank-400 root; also read: `~/.agents/skills`) | `<root>/.dsh/skills/<id>` (rank-100; project root = nearest `.git` ancestor) | warn-only (Cordis patch layers: `~/.dsh/profiles/<name>/cordis.patch.yml` or `$DSH_HOME/cordis.patch.yml`) | warn-only (same patch-layer model) | SKILL.md (MCP: YAML patch, user-managed) | stdio, streamable-http (snippet only) | `!!js process.env.X` in patch YAML (snippet uses it for secrets guidance) | per vendor docs; OAuth/keys handled by user and dsh | [skills ref](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/skills) · [mcp guide](https://deepseek-harness.github.io/deepseek-harness/en/guide/mcp-memory) | ✅ 2026-12-09 (skills) / MCP manual |
 | Generic .agents | verified adapter (skills only) — MCP is warn-only by design: no generic `.agents` MCP config file is verified (Antigravity's `.agents/mcp_config.json` is Antigravity-specific, not a shared convention) | `$HOME/.agents/skills/<id>` | `<repo>/.agents/skills/<id>` | warn-only (no generic `.agents` MCP file) | warn-only (no generic `.agents` MCP file) | SKILL.md | n/a (MCP never written) | n/a (no config written) | n/a (no MCP config; user configures the agent's own file) | [skills spec](https://agentskills.io/specification) | ✅ 2026-12-10 |
 
+## Subagent support
+
+Subagents are a first-class catalog kind (`agent`) whose canonical definition
+is `agents/<id>/AGENT.md`. Only two adapters have a documented native subagent
+file format (verified against official docs 2026-12-11):
+
+| Agent | Subagent support | Project file | User file | Frontmatter written |
+|---|---|---|---|---|
+| Claude Code | ✅ native | `.claude/agents/<id>.md` | `~/.claude/agents/<id>.md` | `name`, `description`, `model: haiku` for fast profiles, `maxTurns`, `tools`, `disallowedTools` |
+| OpenCode | ✅ native | `.opencode/agents/<id>.md` | `~/.config/opencode/agents/<id>.md` | V2: `description`, `mode: subagent`, `steps`, optional `model`, `permissions` deny rules |
+| Every other adapter | ⚪ none | — | — | no native subagent format: the plan warns at plan time and writes nothing |
+
+`--subagents <csv>` selects subagents; it is distinct from `--agents`, which
+selects the target coding agents. `doctor` reports a subagent entry as `n/a`
+for adapters without native subagent files, and checks L1 file exists, L2
+frontmatter valid, L3 runtime binary (`claude`/`opencode`) on `PATH`, L4
+`not-required`, L5 drift for the native ones.
+
+## Workspace bootstrap
+
+`init` in project scope can bootstrap `.gitignore`, `AGENTS.md` and
+`CLAUDE.md` (and run `git init` when `.git/` is missing and git is on `PATH`).
+Bootstrap edits are **marker-scoped** (`# >>> hackkit` / `# <<< hackkit` in
+`.gitignore`, `<!-- hackkit:start -->` / `<!-- hackkit:end -->` in Markdown),
+**idempotent** (re-running is a no-op, and rules already present outside the
+block are not duplicated) and **plan-previewed** like every other change.
+`--dry-run` never executes `git init` and writes no files. `remove --workspace`
+strips only the managed blocks (never `.git/`).
+
 ## Notes that matter
 
 - **Claude Code user scope is CLI-mediated, not a file edit.** Claude manages

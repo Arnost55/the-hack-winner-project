@@ -8,7 +8,20 @@ describe('resolvePresetIds', () => {
       presetIds: ['hackathon-core'],
       skillIds: PRESETS['hackathon-core']!.skillIds,
       mcpIds: [],
+      agentIds: [],
     });
+  });
+
+  it('resolves the idea-council preset to its skill and four council subagents', () => {
+    const resolved = resolvePresetIds(['idea-council']);
+    expect(resolved.presetIds).toEqual(['idea-council']);
+    expect(resolved.skillIds).toEqual(['idea-council']);
+    expect(resolved.agentIds).toEqual([
+      'council-niche-hunter',
+      'council-sponsor-analyst',
+      'council-scope-killer',
+      'council-critic',
+    ]);
   });
 
   it('unions a hackathon preset with a stack preset, order-preserving', () => {
@@ -37,7 +50,7 @@ describe('resolvePresetIds', () => {
   });
 
   it('returns empty lists for no presets', () => {
-    expect(resolvePresetIds([])).toEqual({ presetIds: [], skillIds: [], mcpIds: [] });
+    expect(resolvePresetIds([])).toEqual({ presetIds: [], skillIds: [], mcpIds: [], agentIds: [] });
   });
 
   it('throws on an unknown preset id', () => {

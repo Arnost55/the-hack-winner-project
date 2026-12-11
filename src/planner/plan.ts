@@ -89,18 +89,24 @@ export async function backupFile(p: string, backupDir: string): Promise<string |
   }
 }
 
-const defaultCommandRunner = (command: string, args: string[]): Promise<void> =>
-  new Promise((resolve, reject) => {
-    execFile(command, args, { windowsHide: true }, (err) => {
-      if (err) reject(err);
-      else resolve();
+function defaultCommandRunner(
+  cwd: string | undefined,
+): (command: string, args: string[]) => Promise<void> {
+  return (command, args) =>
+    new Promise((resolve, reject) => {
+      execFile(command, args, { windowsHide: true, ...(cwd !== undefined ? { cwd } : {}) }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
     });
-  });
+}
 
 export interface ApplyPlanOptions {
   backupDir: string;
   dryRun?: boolean;
   commandRunner?: (cmd: string, args: string[]) => Promise<void>;
+  /** Working directory for run-command actions (e.g. `git init` in the project root). */
+  cwd?: string;
 }
 
 /**
@@ -126,7 +132,7 @@ export async function applyPlan(
     return { applied, backups };
   }
 
-  const runCommand = opts.commandRunner ?? defaultCommandRunner;
+  const runCommand = opts.commandRunner ?? defaultCommandRunner(opts.cwd);
 
   for (const action of plan.actions) {
     switch (action.type) {

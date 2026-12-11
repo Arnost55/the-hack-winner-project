@@ -55,6 +55,29 @@ and `auth`. Optional: `sourceUrl`, `docsUrl`, `accountNote`, `billingNote`.
    are never auto-installed.
 5. Set `verifiedAt` to the date you verified the docs/endpoint, and fill
    `accountNote`/`billingNote` where an account or billing applies.
+   `requiresBinaries` defaults to `[]` in the schema, so an entry that needs
+   no extra binary can omit it entirely.
+
+## Adding a subagent
+
+1. **Canonical definition first.** Put the vendor-neutral definition in
+   `agents/<id>/AGENT.md` with YAML frontmatter: `id` (lowercase kebab-case),
+   `name`, `description`, `role` (`scout` | `critic` | `orchestrator` |
+   `worker`), `tools`, `disallowedTools`, `maxTurns`, optional `wordLimit` and
+   `modelProfile` (`fast-free` | `fast-cheap` | `balanced`). The Markdown body
+   is the system prompt.
+2. **Catalog entry `kind: agent`.** Add it to `agents` in
+   `src/catalog/catalog.ts` with `upstream: { kind: 'local', path: 'agents/<id>' }`,
+   `requiresBinaries` (empty for prompt-only agents) and `dependencies`.
+   `modelProfile` is **semantic** (`fast-free` is a tier, not a model name), so
+   the canonical file never hardcodes a vendor model string.
+3. **Native writes only where verified.** Claude Code and OpenCode have
+   documented native subagent files; every other adapter has no native format
+   and its plan warns at plan time, writing nothing. Do not invent a format.
+4. **License honesty is unchanged.** Use the same rules as skills: `license` +
+   `licenseVerified: true` only when a licence was actually read for that
+   content, otherwise `licenseVerified: false` with the repo-level string.
+   Local hackkit agents are MIT with `licenseVerified: true`.
 
 ## Review checklist
 
@@ -92,6 +115,7 @@ Remote skill revisions: Anthropic `anthropics/skills`
 | `scope-to-demo` | hackkit | official | local `skills/scope-to-demo` | MIT | ✅ |
 | `demo-reliability` | hackkit | official | local `skills/demo-reliability` | MIT | ✅ |
 | `pitch-and-submission` | hackkit | official | local `skills/pitch-and-submission` | MIT | ✅ |
+| `idea-council` | hackkit | official | local `skills/idea-council` (deps: the 4 `council-*` subagents) | MIT | ✅ |
 | `ecc-verification-loop` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/verification-loop` | MIT | ✅ |
 | `ecc-security-review` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/security-review` | MIT | ✅ |
 | `ecc-tdd-workflow` | Affaan Mustafa (ECC) | community | affaan-m/ECC @ `4adeee67…f9a53` `skills/tdd-workflow` | MIT | ✅ |
@@ -118,11 +142,20 @@ ECC's `LICENSE` text when redistributed. Each installed `SKILL.md` keeps its
 | `devpost` | Devpost | **roadmap** — publisher verified (OAuth metadata: `auth.devpost.com`, `docs.devpost.com/mcp`), tool list not public; declares `mcp:read`/`mcp:write` scopes, read requested only | oauth | — | ❌ |
 | `stripe` | Stripe | **roadmap** — unverified endpoint/auth, not installable | api-key (`STRIPE_SECRET_KEY`) | — | ❌ |
 
+| Subagent | Author | Provenance | Upstream | Model profile | License | Lic ✅ |
+|---|---|---|---|---|---|---|
+| `council-niche-hunter` | hackkit | official | local `agents/council-niche-hunter` (dep `idea-council`) | fast-free | MIT | ✅ |
+| `council-sponsor-analyst` | hackkit | official | local `agents/council-sponsor-analyst` (dep `idea-council`) | fast-free | MIT | ✅ |
+| `council-scope-killer` | hackkit | official | local `agents/council-scope-killer` (dep `idea-council`) | fast-free | MIT | ✅ |
+| `council-critic` | hackkit | official | local `agents/council-critic` (dep `idea-council`) | fast-free | MIT | ✅ |
+
 **Presets** (`src/catalog/presets.ts`): `hackathon-core` (the first-party
 process preset, preselected in interactive init: hackathon-rules-audit,
 scope-to-demo, demo-reliability, pitch-and-submission, sponsor-proof,
 event-compiler; no MCP -
-combine it with any stack preset) · `full-stack-web` (skills:
+combine it with any stack preset) · `idea-council` (the idea-council skill plus
+the 4 council subagents; recommends OpenCode with free models, other agents get
+a plan-time warning) · `full-stack-web` (skills:
 frontend-design, react-best-practices, supabase-postgres-best-practices,
 verification-before-completion; MCP: context7, playwright, supabase) ·
 `ai-agents` (mcp-builder, systematic-debugging, verification-before-completion;

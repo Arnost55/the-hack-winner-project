@@ -203,6 +203,17 @@ function skillsDirFor(ctx: InstallContext): string {
     : join(ctx.projectRoot, '.opencode', 'skills');
 }
 
+/**
+ * Native Markdown agent files (verified at https://opencode.ai/docs/agents/,
+ * accessed 2026-12-11): project `<root>/.opencode/agents/<name>.md`, user
+ * `~/.config/opencode/agents/<name>.md`.
+ */
+function agentsDirFor(ctx: InstallContext): string {
+  return ctx.scope === 'user'
+    ? join(ctx.homeDir, '.config', 'opencode', 'agents')
+    : join(ctx.projectRoot, '.opencode', 'agents');
+}
+
 /** Candidate MCP config paths in resolution order (first existing wins). */
 function mcpConfigCandidatesFor(ctx: InstallContext): string[] {
   return ctx.scope === 'user'
@@ -253,6 +264,7 @@ function collectServerKeys(value: unknown, into: Set<string>): void {
 export const opencodeAdapter: AgentAdapter = {
   id: 'opencode',
   displayName: 'OpenCode',
+  subagentSupport: 'native',
 
   async detect(ctx) {
     const { user, project } = scopedContexts(ctx);
@@ -261,11 +273,17 @@ export const opencodeAdapter: AgentAdapter = {
       skillsDirFor(project),
       ...mcpConfigCandidatesFor(user),
       ...mcpConfigCandidatesFor(project),
+      agentsDirFor(user),
+      agentsDirFor(project),
     ]);
   },
 
   skillsDir(ctx) {
     return skillsDirFor(ctx);
+  },
+
+  agentsDir(ctx) {
+    return agentsDirFor(ctx);
   },
 
   mcpConfigPath(ctx) {
@@ -343,6 +361,39 @@ export const opencodeAdapter: AgentAdapter = {
       {
         type: 'warn',
         message: `Skill "${skillId}" not found at ${dir} (no SKILL.md); nothing to remove.`,
+      },
+    ];
+  },
+
+  planAgentInstall(ctx, entry, files) {
+    const baseDir = agentsDirFor(ctx);
+    return files.map((file) => {
+      const path = join(baseDir, file.relativePath);
+      return {
+        type: 'write-file',
+        path,
+        content: file.content,
+        baseHash: baseHashOf(readTextIfExists(path)),
+        description: `Install subagent "${entry.id}": ${file.relativePath}`,
+      } satisfies PlanAction;
+    });
+  },
+
+  planRemoveAgent(ctx, agentId) {
+    const path = join(agentsDirFor(ctx), `${agentId}.md`);
+    if (existsSync(path)) {
+      return [
+        {
+          type: 'delete-file',
+          path,
+          description: `Remove subagent "${agentId}" from OpenCode agents directory`,
+        },
+      ];
+    }
+    return [
+      {
+        type: 'warn',
+        message: `Subagent "${agentId}" not found at ${path}; nothing to remove.`,
       },
     ];
   },
@@ -425,7 +476,19 @@ export const opencodeAdapter: AgentAdapter = {
     } catch {
       mcpServerSet.clear();
     }
-    return { skills, mcpServers: [...mcpServerSet].sort() };
+    const subagents: string[] = [];
+    const agentsBase = agentsDirFor(ctx);
+    try {
+      for (const entry of readdirSync(agentsBase, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.md')) {
+          subagents.push(entry.name.slice(0, -'.md'.length));
+        }
+      }
+    } catch {
+      // agentsDir absent/unreadable: report no subagents.
+    }
+    subagents.sort();
+    return { skills, mcpServers: [...mcpServerSet].sort(), subagents };
   },
 
   async validateConfig(path) {

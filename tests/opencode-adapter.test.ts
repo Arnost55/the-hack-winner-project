@@ -383,6 +383,7 @@ describe('readInstalled', () => {
     expect(await opencodeAdapter.readInstalled(projectCtx)).toEqual({
       skills: [],
       mcpServers: [],
+      subagents: [],
     });
   });
 });

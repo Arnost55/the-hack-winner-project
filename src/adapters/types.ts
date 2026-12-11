@@ -1,4 +1,4 @@
-import type { McpEntry, SkillEntry } from '../catalog/schema.js';
+import type { AgentEntry, McpEntry, SkillEntry } from '../catalog/schema.js';
 import type { PlanAction } from '../planner/plan.js';
 
 export type Scope = 'project' | 'user';
@@ -17,12 +17,22 @@ export interface DetectedAgent {
 export interface InstalledState {
   skills: string[];
   mcpServers: string[];
+  /** Subagent ids installed as native agent files (optional; defaults to none). */
+  subagents?: string[];
 }
 
 export interface ConfigValidation {
   valid: boolean;
   errors: string[];
 }
+
+/**
+ * How an adapter can install subagents:
+ * - 'native': writes agent-native subagent files (Claude Code, OpenCode).
+ * - 'skill-fallback': no native files; plans may point at a skill instead.
+ * - 'none' (default when unset): plan-time warning, nothing written.
+ */
+export type SubagentSupport = 'native' | 'skill-fallback' | 'none';
 
 export interface AgentAdapter {
   id: string;
@@ -58,4 +68,17 @@ export interface AgentAdapter {
   planRemoveMcp(ctx: InstallContext, mcp: McpEntry, overlay?: ReadonlyMap<string, string>): PlanAction[];
   readInstalled(ctx: InstallContext): Promise<InstalledState>;
   validateConfig(path: string): Promise<ConfigValidation>;
+
+  // --- Subagent capability (optional; unset means 'none') -------------------
+  /** How this adapter installs subagents. Defaults to 'none' when unset. */
+  subagentSupport?: SubagentSupport;
+  /** Directory native subagent files are written into, when supported. */
+  agentsDir?(ctx: InstallContext): string;
+  /** Pure planning: write already-compiled subagent files under agentsDir(ctx). */
+  planAgentInstall?(
+    ctx: InstallContext,
+    entry: AgentEntry,
+    files: { relativePath: string; content: string }[],
+  ): PlanAction[];
+  planRemoveAgent?(ctx: InstallContext, agentId: string): PlanAction[];
 }

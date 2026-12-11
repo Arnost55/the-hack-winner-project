@@ -1,13 +1,23 @@
 import { Command, InvalidOptionArgumentError } from 'commander';
 import { existsSync, readFileSync } from 'node:fs';
-import { access, mkdir, readFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOG } from '../catalog/catalog.js';
 import { PRESETS, findMcpConflicts, resolvePresetIds } from '../catalog/presets.js';
 import { ADAPTERS, getAdapter, AGENT_IDS } from '../adapters/registry.js';
 import type { InstallContext, Scope } from '../adapters/types.js';
+import { parseAgentDefinition, type AgentDefinition } from '../agents/definition.js';
+import type { AgentEntry } from '../catalog/schema.js';
+import {
+  planSubagentInstall,
+  planSubagentRemove,
+} from '../installers/subagent-installer.js';
+import {
+  detectWorkspace,
+} from '../workspace/detect-stack.js';
+import { planBootstrap, planWorkspaceRemoval } from '../workspace/bootstrap.js';
 import {
   LOCK_FILENAME,
   MANIFEST_FILENAME,
@@ -16,6 +26,7 @@ import {
   serializeLock,
   serializeManifest,
   type LockData,
+  type LockEntry,
   type ManifestData,
 } from '../manifest/manifest.js';
 import { loadState, saveState, type ManagedState } from '../manifest/state.js';
@@ -30,16 +41,20 @@ import { bold, dim, green, printOk, printWarn, yellow } from './format.js';
 import {
   CancelledError,
   askAgents,
+  askBootstrap,
   askConfirm,
+  askInput,
   askMcpServers,
   askPresets,
   askScope,
   askSkills,
+  askSubagents,
   type DetectedAgentInfo,
 } from './interactive.js';
 import {
   DEFAULT_TOKEN_BUDGET,
   recordToolsListBaselines,
+  resolveOnPath,
   runDoctor,
   type DoctorEntryReport,
 } from './doctor.js';
@@ -85,6 +100,7 @@ interface SharedOpts {
   agents?: string;
   skills?: string;
   mcp?: string;
+  subagents?: string;
   preset?: string;
   home?: string;
   projectRoot?: string;
@@ -94,6 +110,9 @@ interface SharedOpts {
   timeout?: string;
   tokenBudget?: string;
   record?: boolean;
+  bootstrap?: boolean;
+  workspace?: boolean;
+  councilModel?: string;
 }
 
 function addSharedOptions(cmd: Command): Command {
@@ -104,6 +123,7 @@ function addSharedOptions(cmd: Command): Command {
     .option('--agents <csv>', 'comma-separated agent ids')
     .option('--skills <csv>', 'comma-separated skill ids')
     .option('--mcp <csv>', 'comma-separated MCP server ids')
+    .option('--subagents <csv>', 'comma-separated subagent ids (catalog agents)')
     .option('--preset <ids>', 'apply one or more preset bundles (comma-separated, combinable)')
     .option('--home <dir>', 'home directory override')
     .option('--project-root <dir>', 'project root override')
@@ -187,7 +207,11 @@ interface CollectedInstalled {
   skills: Set<string>;
   mcpServers: Set<string>;
   agents: Set<string>;
+  subagents: Set<string>;
 }
+
+/** Machine-state namespace for workspace bootstrap files (not an agent). */
+const WORKSPACE_STATE_KEY = 'workspace';
 
 async function collectInstalled(
   homeDir: string,
@@ -196,12 +220,14 @@ async function collectInstalled(
 ): Promise<CollectedInstalled> {
   const skills = new Set<string>();
   const mcpServers = new Set<string>();
+  const subagents = new Set<string>();
   const agents = new Set<string>(agentsHint);
   const { manifest } = await loadManifestAndLock(homeDir, projectRoot);
   if (manifest) {
     for (const s of manifest.skills) skills.add(s);
     for (const m of manifest.mcpServers) mcpServers.add(m);
     for (const a of manifest.agents) agents.add(a);
+    for (const a of manifest.subagents) subagents.add(a);
   }
   let state: ManagedState | null = null;
   try {
@@ -211,9 +237,11 @@ async function collectInstalled(
   }
   if (state) {
     for (const [agentId, entries] of Object.entries(state.installs)) {
+      if (agentId === WORKSPACE_STATE_KEY) continue;
       agents.add(agentId);
       for (const [entryId, meta] of Object.entries(entries)) {
-        if (meta.contentHashes && Object.keys(meta.contentHashes).length > 0) skills.add(entryId);
+        if (CATALOG.agents.some((a) => a.id === entryId)) subagents.add(entryId);
+        else if (meta.contentHashes && Object.keys(meta.contentHashes).length > 0) skills.add(entryId);
         else if (CATALOG.mcpServers.some((m) => m.id === entryId)) mcpServers.add(entryId);
         else skills.add(entryId);
       }
@@ -229,12 +257,13 @@ async function collectInstalled(
         const installed = await adapter.readInstalled(ctx);
         for (const s of installed.skills) skills.add(s);
         for (const m of installed.mcpServers) mcpServers.add(m);
+        for (const a of installed.subagents ?? []) subagents.add(a);
       } catch {
         // unreadable adapter state: keep what we have
       }
     }
   }
-  return { skills, mcpServers, agents };
+  return { skills, mcpServers, agents, subagents };
 }
 
 interface Selection {
@@ -242,8 +271,12 @@ interface Selection {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
+  /** Selected subagent ids (catalog `agents`), deduplicated. */
+  subagentIds?: string[];
   /** Selected preset ids, in selection order (may combine a hackathon and a stack preset). */
   presets?: string[];
+  /** Optional OpenCode model slug for council subagents (never a credential). */
+  councilModel?: string;
 }
 
 function validateAgentsUnknown(agentIds: string[]): void {
@@ -256,8 +289,13 @@ function validateAgentsUnknown(agentIds: string[]): void {
   }
 }
 
-function validateCatalogIds(kind: 'skill' | 'mcp', ids: string[]): void {
-  const valid = kind === 'skill' ? CATALOG.skills.map((s) => s.id) : CATALOG.mcpServers.map((m) => m.id);
+function validateCatalogIds(kind: 'skill' | 'mcp' | 'agent', ids: string[]): void {
+  const valid =
+    kind === 'skill'
+      ? CATALOG.skills.map((s) => s.id)
+      : kind === 'mcp'
+        ? CATALOG.mcpServers.map((m) => m.id)
+        : CATALOG.agents.map((a) => a.id);
   const validSet = new Set(valid);
   const unknown = ids.filter((id) => !validSet.has(id));
   if (unknown.length > 0) {
@@ -433,9 +471,65 @@ async function fetchSkillFiles(entryId: string): Promise<Array<{ relativePath: s
   return files;
 }
 
+/** A canonical subagent definition loaded from agents/<id>/AGENT.md. */
+interface FetchedSubagent {
+  definition: AgentDefinition;
+  body: string;
+  /** Serialized canonical files, for state hashing (relativePath -> content). */
+  files: Array<{ relativePath: string; content: string }>;
+}
+
+/**
+ * Load one canonical subagent definition from the bundled agents/<id> tree.
+ * Local-only for now (upstream github agents are a catalog-schema capability
+ * without a fetch path yet); the definition must validate or this throws.
+ */
+async function fetchSubagent(entry: AgentEntry): Promise<FetchedSubagent> {
+  const files = await fetchLocalAgentFiles(entry);
+  const agentMd = files.find((f) => f.relativePath === 'AGENT.md');
+  if (!agentMd) throw new Error(`Subagent "${entry.id}" is missing AGENT.md at its root`);
+  const parsed = parseAgentDefinition(agentMd.content);
+  if (!parsed.ok || !parsed.definition) {
+    throw new Error(
+      ['AGENT.md frontmatter is invalid:', ...parsed.errors.map((e) => `  - ${e}`)].join('\n'),
+    );
+  }
+  return { definition: parsed.definition, body: parsed.body ?? '', files };
+}
+
+/**
+ * Read and guard a bundled agent tree (agents/<id> under packageRoot): no
+ * symlinks, no traversal, same size limits as skills. Mirrors
+ * fetchLocalSkillFiles without the SKILL.md assumption.
+ */
+async function fetchLocalAgentFiles(entry: AgentEntry): Promise<Array<{ relativePath: string; content: string }>> {
+  if (entry.upstream.kind !== 'local') {
+    throw new Error(`Subagent "${entry.id}" has no local upstream; remote agent fetch is not implemented yet.`);
+  }
+  const rootAbs = join(findPackageRoot(), ...entry.upstream.path.split('/'));
+  const out: Array<{ relativePath: string; content: string }> = [];
+  async function walk(dirAbs: string, relPrefix: string): Promise<void> {
+    const names = (await readdir(dirAbs)).sort();
+    for (const name of names) {
+      const abs = join(dirAbs, name);
+      const rel = `${relPrefix}${name}`;
+      const st = await lstat(abs);
+      if (st.isSymbolicLink()) throw new Error(`Refusing symlink in subagent ${entry.id}: ${rel}`);
+      if (st.isDirectory()) await walk(abs, `${rel}/`);
+      else if (st.isFile()) {
+        if (st.size >= 2_000_000) throw new Error(`Subagent file too large: ${rel}`);
+        out.push({ relativePath: rel, content: await readFile(abs, 'utf8') });
+      }
+    }
+  }
+  await walk(rootAbs, '');
+  return out;
+}
+
 interface BuildOutcome {
   plan: Plan;
   fetchedSkills: Map<string, Array<{ relativePath: string; content: string }>>;
+  fetchedSubagents: Map<string, FetchedSubagent>;
 }
 
 async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext>): Promise<BuildOutcome> {
@@ -444,6 +538,7 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
   const overlay = new Map<string, string>();
   const pendingWrites = new Map<string, Extract<PlanAction, { type: 'write-file' }>>();
   const fetchedSkills = new Map<string, Array<{ relativePath: string; content: string }>>();
+  const fetchedSubagents = new Map<string, FetchedSubagent>();
 
   for (const skillId of sel.skillIds) {
     const entry = CATALOG.skills.find((s) => s.id === skillId)!;
@@ -485,6 +580,33 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
       }
     }
   }
+  for (const agentId of sel.subagentIds ?? []) {
+    const entry = CATALOG.agents.find((a) => a.id === agentId)!;
+    const fetched = await fetchSubagent(entry);
+    fetchedSubagents.set(agentId, fetched);
+    for (const [targetAgentId, ctx] of ctxs) {
+      const planned = planSubagentInstall(
+        getAdapter(targetAgentId)!,
+        ctx,
+        entry,
+        fetched.definition,
+        fetched.body,
+        sel.councilModel !== undefined ? { modelSlug: sel.councilModel } : {},
+      );
+      for (const action of planned) {
+        if (action.type === 'write-file') {
+          const prior = pendingWrites.get(action.path);
+          overlay.set(action.path, action.content);
+          pendingWrites.set(action.path, {
+            ...action,
+            baseHash: prior ? prior.baseHash : action.baseHash,
+          });
+        } else {
+          actions.push(action);
+        }
+      }
+    }
+  }
   const { apply, warnings: warnActions } = splitPlan({
     actions: [...actions, ...pendingWrites.values()],
     warnings,
@@ -494,6 +616,7 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
   return {
     plan: { actions: [...actions, ...pendingWrites.values()], warnings },
     fetchedSkills: fetchedSkills,
+    fetchedSubagents,
   };
 }
 
@@ -509,6 +632,7 @@ async function writeManifestAndLock(args: {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
+  subagentIds?: string[];
   presets?: string[];
   skillRevisions: Map<string, string>;
   localSkillIds: Set<string>;
@@ -529,12 +653,15 @@ async function writeManifestAndLock(args: {
     agents: dedupeSorted([...new Set([...(existingManifest?.agents ?? []), ...args.agents])]),
     skills: dedupeSorted([...new Set([...(existingManifest?.skills ?? []), ...args.skillIds])]),
     mcpServers: dedupeSorted([...new Set([...(existingManifest?.mcpServers ?? []), ...args.mcpIds])]),
+    subagents: dedupeSorted([
+      ...new Set([...(existingManifest?.subagents ?? []), ...(args.subagentIds ?? [])]),
+    ]),
     // Legacy single `preset` is still read but no longer written; `presets` is.
     ...(nextPresets && nextPresets.length > 0 ? { presets: nextPresets } : {}),
     createdAt: existingManifest?.createdAt ?? now,
   };
 
-  const entries: Record<string, { kind: 'skill' | 'mcp'; revision?: string; local?: boolean }> = {
+  const entries: Record<string, LockEntry> = {
     ...(existingLock?.entries ?? {}),
   };
   for (const skillId of args.skillIds) {
@@ -548,6 +675,13 @@ async function writeManifestAndLock(args: {
   for (const mcpId of args.mcpIds) {
     entries[mcpId] = { kind: 'mcp' };
   }
+  for (const agentId of args.subagentIds ?? []) {
+    const entry = CATALOG.agents.find((a) => a.id === agentId);
+    entries[agentId] =
+      entry?.upstream.kind === 'github'
+        ? { kind: 'agent', revision: entry.upstream.revision }
+        : { kind: 'agent', local: true };
+  }
   const lock: LockData = { schemaVersion: 1, entries, installedAt: now };
 
   await atomicWrite(join(dir, MANIFEST_FILENAME), serializeManifest(manifest));
@@ -560,8 +694,13 @@ async function updateStateAfterInstall(args: {
   agents: string[];
   skillIds: string[];
   mcpIds: string[];
+  subagentIds?: string[];
   fetchedSkills: Map<string, Array<{ relativePath: string; content: string }>>;
+  fetchedSubagents?: Map<string, FetchedSubagent>;
   skillRevisions: Map<string, string>;
+  councilModel?: string;
+  /** Extra machine-local files written by bootstrap (workspace namespace). */
+  workspaceFiles?: Array<{ relativePath: string; content: string }>;
 }): Promise<void> {
   const state = await loadState(args.homeDir);
   const now = new Date().toISOString();
@@ -581,6 +720,23 @@ async function updateStateAfterInstall(args: {
     for (const mcpId of args.mcpIds) {
       state.installs[agentId]![mcpId] = { installedAt: now };
     }
+    for (const subagentId of args.subagentIds ?? []) {
+      const fetched = args.fetchedSubagents?.get(subagentId);
+      const contentHashes: Record<string, string> = {};
+      for (const f of fetched?.files ?? []) contentHashes[f.relativePath] = sha256Text(f.content);
+      state.installs[agentId]![subagentId] = {
+        installedAt: now,
+        contentHashes,
+      };
+    }
+  }
+  if (args.workspaceFiles && args.workspaceFiles.length > 0) {
+    const contentHashes: Record<string, string> = {};
+    for (const f of args.workspaceFiles) contentHashes[f.relativePath] = sha256Text(f.content);
+    state.installs[WORKSPACE_STATE_KEY] = {
+      ...(state.installs[WORKSPACE_STATE_KEY] ?? {}),
+      workspace: { installedAt: now, contentHashes },
+    };
   }
   await saveState(args.homeDir, state);
 }
@@ -619,14 +775,17 @@ async function resolveInstallSelection(
   let agentIds: string[] | undefined = opts.agents !== undefined ? parseCsv(opts.agents) : undefined;
   let skillIds: string[] | undefined = opts.skills !== undefined ? parseCsv(opts.skills) : undefined;
   let mcpIds: string[] | undefined = opts.mcp !== undefined ? parseCsv(opts.mcp) : undefined;
+  let subagentIds: string[] | undefined =
+    opts.subagents !== undefined ? parseCsv(opts.subagents) : undefined;
 
-  // Preset expansion: explicit --skills/--mcp replace (not union) the preset list for that kind.
+  // Preset expansion: explicit --skills/--mcp/--subagents replace (not union) the preset list for that kind.
   const hasPresets = presetIds !== undefined && presetIds.length > 0;
   if (hasPresets) {
     const resolved = resolvePresetIds(presetIds!);
     presetIds = resolved.presetIds;
     if (skillIds === undefined) skillIds = resolved.skillIds;
     if (mcpIds === undefined) mcpIds = resolved.mcpIds;
+    if (subagentIds === undefined && resolved.agentIds.length > 0) subagentIds = resolved.agentIds;
   } else {
     presetIds = undefined;
   }
@@ -643,6 +802,9 @@ async function resolveInstallSelection(
       }
       if (mcpIds === undefined && opts.mcp === undefined && !hasPresets) {
         mcpIds = [...existingManifest.mcpServers];
+      }
+      if (subagentIds === undefined && opts.subagents === undefined && !hasPresets) {
+        subagentIds = [...existingManifest.subagents];
       }
     }
   }
@@ -669,6 +831,54 @@ async function resolveInstallSelection(
 
   const ctxProbe: InstallContext = { homeDir, projectRoot, scope: scope ?? 'project' };
 
+  /** OpenCode free-model recommendation, shared by interactive and --yes paths. */
+  async function setupCouncilTargets(
+    selectedSubagents: string[],
+    currentAgents: string[],
+  ): Promise<{ agents: string[]; councilModel?: string }> {
+    if (!selectedSubagents.some((id) => id.startsWith('council-'))) {
+      return { agents: currentAgents };
+    }
+    printOk(
+      'For the Idea Council, we recommend OpenCode with free models so brainstorming stays instant and $0 ' +
+        '(Claude Code falls back to Haiku with maxTurns: 1).',
+    );
+    const opencodeDetected = (await detectAgentsInfo(ctxProbe)).some(
+      (d) => d.id === 'opencode' && d.detected,
+    ) || resolveOnPath('opencode');
+    if (interactive) {
+      const yes = await askConfirm(
+        'Set up OpenCode for the free-model Idea Council?',
+        true,
+      );
+      if (!yes) {
+        return {
+          agents: currentAgents.includes('claude-code')
+            ? currentAgents
+            : [...currentAgents, 'claude-code'],
+        };
+      }
+      const nextAgents = currentAgents.includes('opencode')
+        ? currentAgents
+        : [...currentAgents, 'opencode'];
+      if (!opencodeDetected) return { agents: nextAgents };
+      const slug = (
+        await askInput('OpenCode model slug for council agents (blank = inherit free default):')
+      ).trim();
+      return { agents: nextAgents, ...(slug ? { councilModel: slug } : {}) };
+    }
+    // --yes: deterministic, never prompts. Prefer OpenCode when present.
+    return {
+      agents: opencodeDetected
+        ? currentAgents.includes('opencode')
+          ? currentAgents
+          : [...currentAgents, 'opencode']
+        : currentAgents.includes('claude-code')
+          ? currentAgents
+          : [...currentAgents, 'claude-code'],
+    };
+  }
+
   if (interactive) {
     if (scope === undefined) scope = await askScope();
     if (agentIds === undefined) {
@@ -679,25 +889,35 @@ async function resolveInstallSelection(
     if (opts.preset === undefined && mode === 'init') {
       presetIds = await askPresets(Object.values(PRESETS));
     }
-    // Presets are suggestions: only seed the skill/MCP checkboxes when the
-    // user has not selected anything explicitly (an explicit selection, e.g.
-    // from machine state, must never be replaced or extended).
+    // Presets are suggestions: only seed the skill/MCP/subagent checkboxes when
+    // the user has not selected anything explicitly (an explicit selection,
+    // e.g. from machine state, must never be replaced or extended).
     if (presetIds !== undefined && presetIds.length > 0) {
       const resolved = resolvePresetIds(presetIds);
       presetIds = resolved.presetIds;
       if (opts.skills === undefined && skillIds === undefined) skillIds = resolved.skillIds;
       if (opts.mcp === undefined && mcpIds === undefined) mcpIds = resolved.mcpIds;
+      if (opts.subagents === undefined && subagentIds === undefined && resolved.agentIds.length > 0) {
+        subagentIds = resolved.agentIds;
+      }
     }
     // Checkboxes are seeded from the preset union plus what is already
     // installed; whatever the user unchecks is dropped from the result.
     const seedSkills = new Set<string>([...(skillIds ?? []), ...installed.skills]);
     const seedMcp = new Set<string>([...(mcpIds ?? []), ...installed.mcpServers]);
+    const seedSubagents = new Set<string>([...(subagentIds ?? []), ...installed.subagents]);
     if (opts.skills === undefined) {
       skillIds = await askSkills(CATALOG.skills, seedSkills);
     }
     if (opts.mcp === undefined) {
       mcpIds = await askMcpServers(CATALOG.mcpServers, seedMcp);
     }
+    if (opts.subagents === undefined) {
+      subagentIds = await askSubagents(CATALOG.agents, seedSubagents);
+    }
+    const council = await setupCouncilTargets(subagentIds ?? [], agentIds ?? []);
+    agentIds = council.agents;
+    if (council.councilModel !== undefined) opts.councilModel = council.councilModel;
   } else {
     if (scope === undefined) {
       if (opts.yes) {
@@ -708,15 +928,38 @@ async function resolveInstallSelection(
       }
     }
     if (agentIds === undefined) {
-      throw new CliError('Non-interactive mode: --agents is required (comma-separated agent ids).', 2);
+      if (opts.yes) {
+        // Fast startup: target every detected agent, else the Claude Code default.
+        const detected = await detectAgentsInfo(ctxProbe);
+        const detectedIds = detected.filter((d) => d.detected).map((d) => d.id);
+        agentIds = detectedIds.length > 0 ? detectedIds : ['claude-code'];
+        printWarn(`no --agents given; using detected agents: ${agentIds.join(', ')}`);
+      } else {
+        throw new CliError('Non-interactive mode: --agents is required (comma-separated agent ids).', 2);
+      }
     }
   }
 
   if (!interactive) {
-    const hasSelectionSource = opts.skills !== undefined || opts.mcp !== undefined || opts.preset !== undefined;
-    if (mode === 'init' && !hasSelectionSource) {
+    const hasSelectionSource =
+      opts.skills !== undefined ||
+      opts.mcp !== undefined ||
+      opts.subagents !== undefined ||
+      opts.preset !== undefined;
+    // --yes in an init with no explicit selection is the fast-start path:
+    // default to the hackathon presets (core process + idea council) instead
+    // of erroring, so `npx hackkit-cli --yes` bootstraps an empty folder.
+    if (mode === 'init' && !hasSelectionSource && opts.yes) {
+      const resolved = resolvePresetIds(['hackathon-core', 'idea-council']);
+      presetIds = resolved.presetIds;
+      if (skillIds === undefined) skillIds = resolved.skillIds;
+      if (mcpIds === undefined) mcpIds = resolved.mcpIds;
+      if (subagentIds === undefined) subagentIds = resolved.agentIds;
+      printWarn(`no selection given; using presets: ${presetIds.join(', ')}`);
+    }
+    if (mode === 'init' && !hasSelectionSource && !opts.yes) {
       throw new CliError(
-        'Non-interactive mode: pass --skills, --mcp, or --preset to select what to install.',
+        'Non-interactive mode: pass --skills, --mcp, --subagents, or --preset to select what to install.',
         2,
       );
     }
@@ -731,6 +974,7 @@ async function resolveInstallSelection(
   const finalAgents = agentIds ?? [];
   const finalSkills = skillIds ?? [];
   const finalMcp = mcpIds ?? [];
+  const finalSubagents = [...new Set(subagentIds ?? [])];
 
   validateAgentsUnknown(finalAgents);
   if (finalAgents.length === 0) {
@@ -738,6 +982,7 @@ async function resolveInstallSelection(
   }
   validateCatalogIds('skill', finalSkills);
   validateCatalogIds('mcp', finalMcp);
+  validateCatalogIds('agent', finalSubagents);
 
   const conflicts = findMcpConflicts(finalMcp);
   for (const c of conflicts) {
@@ -759,7 +1004,15 @@ async function resolveInstallSelection(
     );
   }
 
-  return { scope: scope!, agents: finalAgents, skillIds: finalSkills, mcpIds: finalMcp, presets: presetIds };
+  return {
+    scope: scope!,
+    agents: finalAgents,
+    skillIds: finalSkills,
+    mcpIds: finalMcp,
+    subagentIds: finalSubagents,
+    presets: presetIds,
+    ...(opts.councilModel !== undefined ? { councilModel: opts.councilModel } : {}),
+  };
 }
 
 async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void> {
@@ -773,10 +1026,35 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
     ctxs.set(agentId, { homeDir, projectRoot, scope: sel.scope });
   }
 
-  const { plan, fetchedSkills } = await buildInstallPlan(sel, ctxs);
-  const { apply } = splitPlan(plan);
+  // Workspace bootstrap (init in project scope only): git init + .gitignore +
+  // AGENTS.md + CLAUDE.md, always routed through the plan/preview engine.
+  const detection = detectWorkspace(projectRoot);
+  let doBootstrap = false;
+  if (mode === 'init' && sel.scope === 'project') {
+    if (opts.bootstrap !== undefined) doBootstrap = opts.bootstrap;
+    else if (interactive) doBootstrap = await askBootstrap(detection.hasGit);
+    else if (opts.yes) doBootstrap = true;
+  }
 
-  printPlan(plan, sel, homeDir, projectRoot);
+  const { plan, fetchedSkills, fetchedSubagents } = await buildInstallPlan(sel, ctxs);
+  const bootstrapActions = doBootstrap
+    ? await planBootstrap(
+        { projectRoot, hasGit: detection.hasGit },
+        {
+          stacks: detection.stacks,
+          skillIds: sel.skillIds,
+          subagentIds: sel.subagentIds ?? [],
+          mcpIds: sel.mcpIds,
+        },
+      )
+    : [];
+  const fullPlan: Plan = {
+    actions: [...bootstrapActions, ...plan.actions],
+    warnings: plan.warnings,
+  };
+  const { apply } = splitPlan(fullPlan);
+
+  printPlan(fullPlan, sel, homeDir, projectRoot);
 
   const consent = await enforceConsent(opts, interactive);
   if (consent.dryRun) return;
@@ -784,7 +1062,7 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
   const backupDir = backupDirFor(homeDir);
   await mkdir(homeDir, { recursive: true });
   await mkdir(projectRoot, { recursive: true });
-  await applyPlan(apply, { backupDir });
+  await applyPlan(apply, { backupDir, cwd: projectRoot });
   await mkdir(backupDir, { recursive: true });
 
   const skillRevisions = new Map<string, string>();
@@ -802,28 +1080,56 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
     agents: sel.agents,
     skillIds: sel.skillIds,
     mcpIds: sel.mcpIds,
+    subagentIds: sel.subagentIds,
     presets: sel.presets,
     skillRevisions,
     localSkillIds,
   });
+  // Bootstrap file contents as written, for state drift baselines.
+  const workspaceFiles: Array<{ relativePath: string; content: string }> = [];
+  const workspaceNames = new Set(['.gitignore', 'AGENTS.md', 'CLAUDE.md']);
+  for (const action of bootstrapActions) {
+    if (action.type === 'write-file' && workspaceNames.has(basename(action.path))) {
+      workspaceFiles.push({ relativePath: basename(action.path), content: action.content });
+    }
+  }
   await updateStateAfterInstall({
     homeDir,
     agents: sel.agents,
     skillIds: sel.skillIds,
     mcpIds: sel.mcpIds,
+    subagentIds: sel.subagentIds,
     fetchedSkills,
+    fetchedSubagents,
     skillRevisions,
+    workspaceFiles,
   });
 
-  printOk(green(`Installed ${sel.skillIds.length} skill(s) and ${sel.mcpIds.length} MCP server(s) for ${sel.agents.join(', ')}.`));
+  printOk(
+    green(
+      `Installed ${sel.skillIds.length} skill(s), ${sel.subagentIds?.length ?? 0} subagent(s) and ${sel.mcpIds.length} MCP server(s) for ${sel.agents.join(', ')}.`,
+    ),
+  );
   printOk(`Backups: ${backupDir}`);
   printOk('Next steps:');
+  if (doBootstrap) {
+    printOk(`  - Workspace bootstrapped in ${projectRoot} (AGENTS.md is the source of truth; CLAUDE.md imports it).`);
+  }
   printOk('  - Run `hackkit-cli doctor` to verify configuration.');
   const mcpById = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
   for (const mcpId of sel.mcpIds) {
     const m = mcpById.get(mcpId);
     if (m && m.auth.method !== 'none') {
       printOk(`  - ${m.id}: ${m.auth.guidance} Configuring does not complete authentication.`);
+    }
+  }
+  const councilSelected = (sel.subagentIds ?? []).some((id) => id.startsWith('council-'));
+  if (councilSelected) {
+    printOk('  - Idea Council: ask your agent to run the idea-council skill (3 scouts in parallel, one critic pass).');
+    if (sel.agents.includes('opencode') && !resolveOnPath('opencode')) {
+      printOk(
+        '  - OpenCode is not installed. Install it yourself, then sign in for free models: https://opencode.ai/docs/ (we never run a global installer for you).',
+      );
     }
   }
 }
@@ -866,7 +1172,19 @@ async function runList(opts: SharedOpts): Promise<void> {
     printOk('MCP servers:');
     for (const line of mcpLines) printOk(`  ${line}`);
   }
-  if (skillLines.length === 0 && mcpLines.length === 0) {
+  const agentLines: string[] = [];
+  for (const a of CATALOG.agents) {
+    const isInstalled = installed.subagents.has(a.id);
+    if (installedOnly && !isInstalled) continue;
+    agentLines.push(
+      `${a.id} ${a.name} — ${a.author} — ${a.modelProfile}${isInstalled ? ' [installed]' : ''}`,
+    );
+  }
+  if (agentLines.length > 0) {
+    printOk('Subagents:');
+    for (const line of agentLines) printOk(`  ${line}`);
+  }
+  if (skillLines.length === 0 && mcpLines.length === 0 && agentLines.length === 0) {
     printOk('Nothing installed.');
   }
 }
@@ -916,28 +1234,44 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
   let agents: string[];
   let skillIds: string[];
   let mcpIds: string[];
+  let subagentIds: string[];
   const loaded = await loadManifestAndLock(homeDir, projectRoot);
-  if (opts.agents !== undefined || opts.skills !== undefined || opts.mcp !== undefined) {
+  if (
+    opts.agents !== undefined ||
+    opts.skills !== undefined ||
+    opts.mcp !== undefined ||
+    opts.subagents !== undefined
+  ) {
     agents = opts.agents !== undefined ? parseCsv(opts.agents) : [...AGENT_IDS];
     skillIds = opts.skills !== undefined ? parseCsv(opts.skills) : CATALOG.skills.map((s) => s.id);
     mcpIds = opts.mcp !== undefined ? parseCsv(opts.mcp) : CATALOG.mcpServers.map((m) => m.id);
+    subagentIds =
+      opts.subagents !== undefined ? parseCsv(opts.subagents) : CATALOG.agents.map((a) => a.id);
   } else {
-    const { manifest } = loaded;
+    const { manifest, lock } = loaded;
     if (manifest) {
       agents = manifest.agents.length > 0 ? [...manifest.agents] : [...AGENT_IDS];
       skillIds = [...manifest.skills];
       mcpIds = [...manifest.mcpServers];
+      subagentIds =
+        manifest.subagents.length > 0
+          ? [...manifest.subagents]
+          : Object.entries(lock?.entries ?? {})
+              .filter(([, entry]) => entry.kind === 'agent')
+              .map(([id]) => id);
       if (opts.scope === undefined) scope = manifest.scope;
     } else {
       agents = [...AGENT_IDS];
       skillIds = CATALOG.skills.map((s) => s.id);
       mcpIds = CATALOG.mcpServers.map((m) => m.id);
+      subagentIds = CATALOG.agents.map((a) => a.id);
     }
   }
 
   validateAgentsUnknown(agents);
   validateCatalogIds('skill', skillIds);
   validateCatalogIds('mcp', mcpIds);
+  validateCatalogIds('agent', subagentIds);
 
   let timeoutMs: number | undefined;
   if (opts.timeout !== undefined) {
@@ -977,6 +1311,7 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
     agents,
     skillIds,
     mcpIds,
+    subagentIds,
     live: Boolean(opts.live),
     timeoutMs,
     lockEntries: loaded.lock?.entries ?? {},
@@ -1023,6 +1358,8 @@ async function runDoctorCommand(opts: SharedOpts): Promise<void> {
             ? `    L6 handshake: ${r.level6Handshake ?? 'skipped'}`
             : '    L6 handshake: not run (requires --live)',
         );
+      } else if (r.kind === 'agent') {
+        printOk('    L6 handshake: n/a (subagents are not MCP servers)');
       } else {
         printOk('    L6 handshake: n/a (skills are not MCP servers)');
       }
@@ -1176,6 +1513,22 @@ async function runRemove(opts: SharedOpts): Promise<void> {
   const projectRoot = resolveProjectRoot(opts);
   const interactive = isInteractive(opts);
 
+  // --workspace removes only hackkit's marker-scoped bootstrap blocks from
+  // .gitignore/AGENTS.md/CLAUDE.md and never touches .git/.
+  if (opts.workspace) {
+    const actions = await planWorkspaceRemoval(projectRoot);
+    const plan: Plan = { actions, warnings: [] };
+    const { apply } = splitPlan(plan);
+    printPlan(plan, { scope: 'project', agents: [], skillIds: [], mcpIds: [] }, homeDir, projectRoot);
+    const consent = await enforceConsent(opts, interactive);
+    if (consent.dryRun) return;
+    const backupDir = backupDirFor(homeDir);
+    await applyPlan(apply, { backupDir });
+    await mkdir(backupDir, { recursive: true });
+    printOk(redactSecrets(`Removed hackkit-managed workspace blocks. Backups: ${backupDir}`));
+    return;
+  }
+
   const { manifest } = await loadManifestAndLock(homeDir, projectRoot);
 
   let scope: Scope = manifest?.scope ?? 'project';
@@ -1191,29 +1544,37 @@ async function runRemove(opts: SharedOpts): Promise<void> {
 
   let skillIds: string[] | undefined = opts.skills !== undefined ? parseCsv(opts.skills) : undefined;
   let mcpIds: string[] | undefined = opts.mcp !== undefined ? parseCsv(opts.mcp) : undefined;
+  let subagentIds: string[] | undefined =
+    opts.subagents !== undefined ? parseCsv(opts.subagents) : undefined;
 
-  if (skillIds === undefined && mcpIds === undefined && interactive) {
+  if (skillIds === undefined && mcpIds === undefined && subagentIds === undefined && interactive) {
     const installed = await collectInstalled(homeDir, projectRoot, agents);
     skillIds = await askSkills(CATALOG.skills, installed.skills);
     mcpIds = await askMcpServers(CATALOG.mcpServers, installed.mcpServers);
+    subagentIds = await askSubagents(CATALOG.agents, installed.subagents);
   }
 
-  if ((skillIds === undefined || mcpIds === undefined) && !interactive) {
+  if ((skillIds === undefined || mcpIds === undefined) && subagentIds === undefined && !interactive) {
     throw new CliError(
-      'Non-interactive mode: pass --skills and/or --mcp with ids to remove.',
+      'Non-interactive mode: pass --skills, --mcp and/or --subagents with ids to remove.',
       2,
     );
   }
 
   const finalSkills = skillIds ?? [];
   const finalMcp = mcpIds ?? [];
+  const finalSubagents = subagentIds ?? [];
 
   validateAgentsUnknown(agents);
   validateCatalogIds('skill', finalSkills);
   validateCatalogIds('mcp', finalMcp);
+  validateCatalogIds('agent', finalSubagents);
 
-  if (finalSkills.length === 0 && finalMcp.length === 0) {
-    throw new CliError('Nothing selected to remove. Pass --skills/--mcp or pick interactively.', 2);
+  if (finalSkills.length === 0 && finalMcp.length === 0 && finalSubagents.length === 0) {
+    throw new CliError(
+      'Nothing selected to remove. Pass --skills/--mcp/--subagents or pick interactively.',
+      2,
+    );
   }
 
   const ctxs = new Map<string, InstallContext>();
@@ -1250,10 +1611,21 @@ async function runRemove(opts: SharedOpts): Promise<void> {
       }
     }
   }
+  for (const subagentId of finalSubagents) {
+    for (const [agentId, ctx] of ctxs) {
+      actions.push(...planSubagentRemove(getAdapter(agentId)!, ctx, subagentId));
+    }
+  }
   const plan: Plan = { actions: [...actions, ...pendingWrites.values()], warnings: [] };
   const { apply } = splitPlan(plan);
 
-  const sel: Selection = { scope, agents, skillIds: finalSkills, mcpIds: finalMcp };
+  const sel: Selection = {
+    scope,
+    agents,
+    skillIds: finalSkills,
+    mcpIds: finalMcp,
+    subagentIds: finalSubagents,
+  };
   printPlan(plan, sel, homeDir, projectRoot);
 
   const consent = await enforceConsent(opts, interactive);
@@ -1270,21 +1642,25 @@ async function runRemove(opts: SharedOpts): Promise<void> {
   const now = new Date().toISOString();
   const remainingSkills = (existingManifest?.skills ?? []).filter((id: string) => !finalSkills.includes(id));
   const remainingMcp = (existingManifest?.mcpServers ?? []).filter((id: string) => !finalMcp.includes(id));
+  const remainingSubagents = (existingManifest?.subagents ?? []).filter(
+    (id: string) => !finalSubagents.includes(id),
+  );
   const manifestNext: ManifestData = {
     schemaVersion: 1,
     scope,
     agents: existingManifest?.agents ?? agents,
     skills: remainingSkills,
     mcpServers: remainingMcp,
+    subagents: remainingSubagents,
     ...(existingManifest?.presets && existingManifest.presets.length > 0
       ? { presets: existingManifest.presets }
       : {}),
     createdAt: existingManifest?.createdAt ?? now,
   };
-  const entries: Record<string, { kind: 'skill' | 'mcp'; revision?: string; local?: boolean }> = {
+  const entries: Record<string, LockEntry> = {
     ...(existingLock?.entries ?? {}),
   };
-  for (const id of [...finalSkills, ...finalMcp]) delete entries[id];
+  for (const id of [...finalSkills, ...finalMcp, ...finalSubagents]) delete entries[id];
   const lockNext: LockData = { schemaVersion: 1, entries, installedAt: now };
   await atomicWrite(join(dir, MANIFEST_FILENAME), serializeManifest(manifestNext));
   await atomicWrite(join(dir, LOCK_FILENAME), serializeLock(lockNext));
@@ -1295,10 +1671,15 @@ async function runRemove(opts: SharedOpts): Promise<void> {
     if (!agentState) continue;
     for (const id of finalSkills) delete agentState[id];
     for (const id of finalMcp) delete agentState[id];
+    for (const id of finalSubagents) delete agentState[id];
   }
   await saveState(homeDir, state);
 
-  printOk(redactSecrets(`Removed ${finalSkills.length} skill(s) and ${finalMcp.length} MCP server(s). Backups: ${backupDir}`));
+  printOk(
+    redactSecrets(
+      `Removed ${finalSkills.length} skill(s), ${finalSubagents.length} subagent(s) and ${finalMcp.length} MCP server(s). Backups: ${backupDir}`,
+    ),
+  );
 }
 
 function parseTimeoutValue(value: string): string {
@@ -1340,10 +1721,14 @@ export function buildProgram(): Command {
     await runInstall(opts, 'init');
   });
 
-  const init = new Command('init').description('Install skills and MCP servers (interactive by default)');
-  addSharedOptions(init).action(async () => {
-    await runInstall(mergedOpts(program, init), 'init');
-  });
+  const init = new Command('init').description('Install skills, subagents and MCP servers (interactive by default)');
+  addSharedOptions(init)
+    .option('--bootstrap', 'bootstrap the workspace (git init, .gitignore, AGENTS.md, CLAUDE.md)')
+    .option('--no-bootstrap', 'skip workspace bootstrap')
+    .option('--council-model <slug>', 'OpenCode model slug for Idea Council subagents (never a credential)')
+    .action(async () => {
+      await runInstall(mergedOpts(program, init), 'init');
+    });
   program.addCommand(init);
 
   const add = new Command('add').description('Add skills/MCP servers, reusing existing manifest selections');
@@ -1381,10 +1766,12 @@ export function buildProgram(): Command {
   });
   program.addCommand(update);
 
-  const remove = new Command('remove').description('Remove installed skills/MCP servers');
-  addSharedOptions(remove).action(async () => {
-    await runRemove(mergedOpts(program, remove));
-  });
+  const remove = new Command('remove').description('Remove installed skills/subagents/MCP servers');
+  addSharedOptions(remove)
+    .option('--workspace', 'remove only hackkit-managed workspace bootstrap blocks (never .git)')
+    .action(async () => {
+      await runRemove(mergedOpts(program, remove));
+    });
   program.addCommand(remove);
 
   return program;

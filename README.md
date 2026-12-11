@@ -5,13 +5,14 @@
 > and call `hackkit-cli`.
 
 hackkit is a small installer + catalog for AI coding agents. It installs
-**skills** (reusable instruction bundles, `SKILL.md` + files) and registers
-**MCP servers** into the config locations each agent actually reads, for 26
-agents today (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, GitHub
-Copilot, Command Code, T3 Code, Antigravity CLI, Grok Build Terminal, Devin
-Local, Cline, Roo Code, DeepSeek Harness, Kiro, Pi, Muse Code, Zed, Warp, Amp,
-Qwen Code, Trae, Augment Code, Kilo Code, Junie and Continue), each with its
-documented limits. It records what it did in shareable per-project
+**skills** (reusable instruction bundles, `SKILL.md` + files), **subagents**
+(canonical `AGENT.md` definitions compiled to each agent's native format where
+one exists) and registers **MCP servers** into the config locations each agent
+actually reads, for 26 agents today (Claude Code, Codex, OpenCode, Gemini CLI,
+Cursor, GitHub Copilot, Command Code, T3 Code, Antigravity CLI, Grok Build
+Terminal, Devin Local, Cline, Roo Code, DeepSeek Harness, Kiro, Pi, Muse Code,
+Zed, Warp, Amp, Qwen Code, Trae, Augment Code, Kilo Code, Junie and Continue),
+each with its documented limits. It records what it did in shareable per-project
 files (`hackkit.json` / `hackkit.lock.json`) so a setup can be reproduced on
 another machine, and machine-local state (`~/.hackkit/state.json`) so it can
 tell what is drifted, modified, or safe to remove.
@@ -19,8 +20,11 @@ tell what is drifted, modified, or safe to remove.
 ## What it is / is not
 
 - **Is:** a catalog-driven installer with plan/preview/confirm, backups,
-  atomic writes, and removal of only the entries it manages.
-- **Is not:** an agent framework, a project starter/scaffolder, a prompt
+  atomic writes, and removal of only the entries it manages. In project
+  scope, `init` can also bootstrap agent & repo hygiene (`git init`, a
+  marker-scoped `.gitignore`, `AGENTS.md` + `CLAUDE.md`).
+- **Is not:** an agent framework, an app scaffolder (the workspace bootstrap
+  writes repo/agent hygiene files, never app boilerplate), a prompt
   library UI, or a replacement for the agents themselves. It does not run
   your code, complete OAuth for you, or guarantee anything works in your
   environment — a correctly placed config file is not a working integration
@@ -43,9 +47,10 @@ node dist/cli/index.js # same thing from a local build
 ```
 
 Interactive `init` asks for scope (project/user), agents, presets (multi-select;
-Hackathon Core is preselected), skills and MCP servers, then shows a plan and
-asks before applying anything. A preset is only a suggestion: every item it
-seeds can be unchecked. Combine presets with `--preset hackathon-core,full-stack-web`.
+Hackathon Core is preselected), skills, subagents and MCP servers, then shows a
+plan and asks before applying anything. A preset is only a suggestion: every item it
+seeds can be unchecked. Combine presets with `--preset hackathon-core,full-stack-web`
+or seed a whole council with `--preset idea-council`.
 
 **Before installing any skill, read it.** Skills are instructions an agent
 will follow and may direct it to run code/scripts. Review `SKILL.md` and any
@@ -57,12 +62,12 @@ Running with no subcommand defaults to `init`.
 
 | Command      | Purpose                                                        | Notable flags |
 |--------------|----------------------------------------------------------------|---------------|
-| `init` (default) | Interactive setup; writes `hackkit.json`/`hackkit.lock.json` | `--scope`, `--agents`, `--preset`, `--skills`, `--mcp`, `--dry-run`, `--yes` |
-| `add`        | Add skills/MCP servers to an existing setup                    | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
+| `init` (default) | Interactive setup; writes `hackkit.json`/`hackkit.lock.json` | `--scope`, `--agents`, `--preset`, `--skills`, `--subagents`, `--mcp`, `--bootstrap`/`--no-bootstrap`, `--council-model`, `--dry-run`, `--yes` |
+| `add`        | Add skills/subagents/MCP servers to an existing setup          | `--skills`, `--subagents`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
 | `list`       | Show catalog entries and what is installed/managed             | `--agents`, `--scope` |
-| `doctor`     | Report health levels L1–L6 for installed skills/MCP            | `--live`, `--record`, `--token-budget`, `--timeout`, `--agents`, `--scope` |
+| `doctor`     | Report health levels L1–L6 for installed skills/subagents/MCP  | `--live`, `--record`, `--token-budget`, `--timeout`, `--agents`, `--scope` |
 | `update`     | Re-apply the manifest/lockfile (reproducible reinstall)        | `--scope`, `--dry-run`, `--yes` |
-| `remove`     | Remove hackkit-managed skills/MCP entries only                 | `--skills`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
+| `remove`     | Remove hackkit-managed skills/subagents/MCP entries only       | `--skills`, `--subagents`, `--mcp`, `--agents`, `--workspace`, `--scope`, `--dry-run`, `--yes` |
 
 Global flags: `--dry-run` (show the plan, change nothing), `--yes` (skip the
 confirmation prompt — still previews the plan), `--home <dir>` and
@@ -74,6 +79,82 @@ or `--no-color` is passed.
 non-zero (`1`) = failure — invalid arguments, a refused unsafe edit (e.g.
 unparseable existing config), a stale plan (files changed since planning),
 cancellation, or `doctor` finding failing checks.
+
+## Workspace bootstrap
+
+`init` in **project scope** can bootstrap the workspace itself: `git init`
+(only when `.git/` is missing and git is on `PATH`), a marker-scoped
+`.gitignore`, and `AGENTS.md` + `CLAUDE.md`. It writes agent & repo hygiene,
+never app boilerplate.
+
+- **Flags:** `--bootstrap` / `--no-bootstrap` on `init`. Interactive init asks
+  one toggle — "Bootstrap workspace (git init, .gitignore, AGENTS.md +
+  CLAUDE.md)?" — default ON when `.git/` is missing, OFF in an existing repo.
+  With `--yes` it defaults ON.
+- **Marker-scoped edits.** `.gitignore` uses `# >>> hackkit` / `# <<< hackkit`;
+  Markdown uses `<!-- hackkit:start -->` / `<!-- hackkit:end -->`. Only lines
+  inside the markers are managed: user lines outside are preserved
+  byte-for-byte, and rules already present outside the block are not
+  duplicated.
+- **`AGENTS.md` is the single source of truth.** `CLAUDE.md` holds
+  `@AGENTS.md` inside the markers (Claude Code's native import syntax). An
+  existing `CLAUDE.md` without `@AGENTS.md` gets the block appended; one that
+  already references `@AGENTS.md` is a no-op.
+- **Stack detection** is a fast filename probe: node (`package.json`,
+  `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `yarn.lock`), python
+  (`pyproject.toml`, `requirements.txt`, `uv.lock`), rust (`Cargo.toml`), go
+  (`go.mod`), dotnet (`*.csproj`/`*.sln`). Only the detected stacks' ignore
+  rules are composed (plus OS/secrets/editor/agent-local base rules); an empty
+  folder gets a compact general + Node/Python web-hackathon baseline, never a
+  mega-file.
+- **`git init` is a planned action.** `--dry-run` previews it and never
+  executes it or writes files.
+- **`hackkit remove --workspace`** strips only the managed blocks (never
+  `.git/`) and deletes a file that becomes empty.
+
+## Subagents
+
+Alongside skills and MCP servers, the catalog has a first-class **subagent**
+kind (`agent`). Canonical definitions live in `agents/<id>/AGENT.md` with
+vendor-neutral frontmatter (`id`, `name`, `description`, `role`, `tools`,
+`disallowedTools`, `maxTurns`, optional `wordLimit`, `modelProfile`).
+
+- `--subagents <csv>` selects subagents — distinct from `--agents`, which
+  selects the target coding agents.
+- **Native file support** (verified against official docs 2026-12-11): Claude
+  Code writes `.claude/agents/<id>.md` (project) / `~/.claude/agents/<id>.md`
+  (user) with `name`, `description`, `model: haiku` for fast profiles,
+  `maxTurns`, `tools`, `disallowedTools`; OpenCode writes
+  `.opencode/agents/<id>.md` (project) / `~/.config/opencode/agents/<id>.md`
+  (user) with V2 frontmatter (`description`, `mode: subagent`, `steps`,
+  optional `model`, `permissions` deny rules). Every other adapter has no
+  native subagent format: its plan warns at plan time and writes nothing.
+- `hackkit.json` gains `subagents: string[]` (separate from `agents`; old
+  manifests still parse). `hackkit.lock.json` records `kind: "agent"` with
+  `local: true` for bundled agents, and `~/.hackkit/state.json` records
+  per-file SHA-256 hashes for drift/removal.
+- `doctor` checks subagents at L1 file exists, L2 frontmatter valid (council
+  agents must be `maxTurns` 1 and deny web/shell/edit tools), L3 runtime binary
+  (`claude`/`opencode`) on `PATH`, L4 not-required, L5 drift vs `state.json`.
+  It never invokes agents or models.
+
+## Idea Council
+
+The `idea-council` preset (and skill) runs a fast two-wave council:
+`skills/idea-council/SKILL.md` plus 4 subagents — `council-niche-hunter`,
+`council-sponsor-analyst`, `council-scope-killer` (Wave 1 scouts, run
+concurrently in ONE turn) and `council-critic` (single Wave 2 pass). All are
+single-shot (`maxTurns` 1), 120-word cap, with no web/shell/edit tools.
+
+When council subagents are selected, hackkit recommends OpenCode with free
+models ("brainstorming stays instant and $0; Claude Code falls back to Haiku
+with maxTurns: 1"). Interactive prompt: "Set up OpenCode for the free-model
+Idea Council?" (default yes). If OpenCode is not installed hackkit still writes
+the agent files and prints the official install/docs pointer
+(https://opencode.ai/docs/) in Next steps; it **never** runs a global installer.
+With `--yes` it is deterministic: OpenCode if detected, else Claude Code. No
+API keys are ever stored. `--council-model <slug>` pins the OpenCode model slug
+for the council agents (never a credential).
 
 ## Safety model
 
@@ -113,24 +194,28 @@ State stays local because it records machine-specific install times and drift.
 ## `doctor`: what the levels mean
 
 `doctor` reports graduated confidence — and says exactly how far it got.
-One numbering, applied to both skills and MCP servers:
+One numbering, applied to skills, subagents and MCP servers:
 
 - **L1 config present** — the entry is in the agent's config (a skill's
-  `SKILL.md` exists under the adapter's skills dir; an MCP server is declared in
+  `SKILL.md` exists under the adapter's skills dir; a subagent's native agent
+  file exists in the adapter's agents dir; an MCP server is declared in
   the agent's MCP file).
-- **L2 valid** — the MCP config parses/validates for that agent, or the skill's
-  `SKILL.md` frontmatter is valid.
+- **L2 valid** — the MCP config parses/validates for that agent, the skill's
+  `SKILL.md` frontmatter is valid, or the subagent file's frontmatter is valid
+  (council agents must be `maxTurns` 1 and deny web/shell/edit tools).
 - **L3 runtime** — the required binary is on `PATH` (stdio MCP, skill
-  `requiresBinaries`) or the remote URL is `https`.
+  `requiresBinaries`, subagent runtime `claude`/`opencode`) or the remote URL is
+  `https`.
 - **L4 auth** — **MCP only.** `not-required`, `action-required`, `complete` or
-  `unknown`. Skills report `not-required`: they have no auth step, so a skill
-  reaches L3 and stops climbing.
+  `unknown`. Skills and subagents report `not-required`: they have no auth
+  step, so they reach L3 and stop climbing.
 - **L5 drift** — on-disk content matches the machine-local baseline from
   `~/.hackkit/state.json`: `match`, `drift`, `no-baseline` (never installed by
   hackkit here, or an MCP entry, whose `tools/list` drift is not recorded yet)
   or `n/a`.
 - **L6 live handshake** — the MCP server answered `initialize` + `tools/list`.
   Only with `--live`; otherwise it prints `not run (requires --live)`.
+  **n/a for subagents** (they are not MCP servers).
 
 Honesty rules: **a file existing is not a working integration** — L1–L5 are
 static checks only. A passing `tools/list` handshake proves the server responded

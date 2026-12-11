@@ -6,6 +6,8 @@ export interface Preset {
   description: string;
   skillIds: string[];
   mcpIds: string[];
+  /** Subagent ids (catalog `agents`) this preset installs; defaults to none. */
+  agentIds?: string[];
   notes: string[];
 }
 
@@ -29,6 +31,24 @@ export const PRESETS: Record<string, Preset> = {
     mcpIds: [],
     notes: [
       'Suggestion only: it can be combined with any stack preset (or trimmed item by item in the skill checklist).',
+    ],
+  },
+  'idea-council': {
+    id: 'idea-council',
+    name: 'Idea Council',
+    description:
+      'Fast two-wave subagent council for hackathon ideas: 3 scouts in parallel, 1 critic pass, then a scored winner written to IDEA.md.',
+    skillIds: ['idea-council'],
+    mcpIds: [],
+    agentIds: [
+      'council-niche-hunter',
+      'council-sponsor-analyst',
+      'council-scope-killer',
+      'council-critic',
+    ],
+    notes: [
+      'Subagents are written natively for Claude Code and OpenCode; other agents get a plan-time warning.',
+      'OpenCode with free models keeps the council instant and $0; Claude Code falls back to Haiku with maxTurns: 1.',
     ],
   },
   'full-stack-web': {
@@ -131,6 +151,8 @@ export interface ResolvedPresets {
   skillIds: string[];
   /** Union of the presets' MCP ids, deduplicated, order-preserving. */
   mcpIds: string[];
+  /** Union of the presets' subagent ids, deduplicated, order-preserving. */
+  agentIds: string[];
 }
 
 /**
@@ -142,9 +164,11 @@ export function resolvePresetIds(ids: string[]): ResolvedPresets {
   const presetIds: string[] = [];
   const skillIds: string[] = [];
   const mcpIds: string[] = [];
+  const agentIds: string[] = [];
   const seenPresets = new Set<string>();
   const seenSkills = new Set<string>();
   const seenMcp = new Set<string>();
+  const seenAgents = new Set<string>();
   for (const id of ids) {
     const preset = PRESETS[id];
     if (!preset) {
@@ -164,6 +188,11 @@ export function resolvePresetIds(ids: string[]): ResolvedPresets {
       seenMcp.add(mcpId);
       mcpIds.push(mcpId);
     }
+    for (const agentId of preset.agentIds ?? []) {
+      if (seenAgents.has(agentId)) continue;
+      seenAgents.add(agentId);
+      agentIds.push(agentId);
+    }
   }
-  return { presetIds, skillIds, mcpIds };
+  return { presetIds, skillIds, mcpIds, agentIds };
 }

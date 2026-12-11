@@ -148,6 +148,119 @@ describe('doctor verification levels', () => {
   });
 });
 
+describe('doctor subagent levels', () => {
+  const COUNCIL_ID = 'council-niche-hunter';
+
+  function writeCouncilAgent(project: string, content: string): string {
+    const dir = join(project, '.claude', 'agents');
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, `${COUNCIL_ID}.md`);
+    writeFileSync(path, content, 'utf8');
+    return path;
+  }
+
+  const VALID_AGENT = [
+    '---',
+    `name: ${COUNCIL_ID}`,
+    'description: Finds niche ideas',
+    'model: haiku',
+    'maxTurns: 1',
+    'tools: []',
+    'disallowedTools: WebSearch, WebFetch, Bash, Write, Edit',
+    '---',
+    '',
+    'Body.',
+    '',
+  ].join('\n');
+
+  async function doctorForAgent(
+    fixture: Fixture,
+    opts: { state?: ManagedState | null; agentId?: string } = {},
+  ): Promise<DoctorEntryReport> {
+    const reports = await runDoctor({
+      homeDir: fixture.home,
+      projectRoot: fixture.project,
+      scope: 'project',
+      agents: [opts.agentId ?? AGENT_ID],
+      skillIds: [],
+      mcpIds: [],
+      subagentIds: [COUNCIL_ID],
+      live: false,
+      ...(opts.state !== undefined ? { state: opts.state } : {}),
+    });
+    const report = reports.find((r) => r.kind === 'agent');
+    expect(report).toBeDefined();
+    return report!;
+  }
+
+  it('passes L1/L2 for a valid native council agent file', async () => {
+    const fixture = makeFixture();
+    writeCouncilAgent(fixture.project, VALID_AGENT);
+    const report = await doctorForAgent(fixture);
+    expect(report.kind).toBe('agent');
+    expect(report.entryId).toBe(COUNCIL_ID);
+    expect(report.level1ConfigExists).toBe(true);
+    expect(report.level2Valid).toBe(true);
+    expect(report.level4Auth).toBe('not-required');
+  });
+
+  it('reports L1 missing when the agent file does not exist', async () => {
+    const fixture = makeFixture();
+    const report = await doctorForAgent(fixture);
+    expect(report.level1ConfigExists).toBe(false);
+    expect(report.level2Valid).toBeNull();
+  });
+
+  it('fails L2 when maxTurns is not 1 for a council agent', async () => {
+    const fixture = makeFixture();
+    writeCouncilAgent(fixture.project, VALID_AGENT.replace('maxTurns: 1', 'maxTurns: 3'));
+    const report = await doctorForAgent(fixture);
+    expect(report.level2Valid).toBe(false);
+    expect(report.detail.join('\n')).toMatch(/single-shot/);
+  });
+
+  it('fails L2 when a forbidden tool is not denied', async () => {
+    const fixture = makeFixture();
+    writeCouncilAgent(
+      fixture.project,
+      VALID_AGENT.replace('disallowedTools: WebSearch, WebFetch, Bash, Write, Edit', 'disallowedTools: WebSearch'),
+    );
+    const report = await doctorForAgent(fixture);
+    expect(report.level2Valid).toBe(false);
+    expect(report.detail.join('\n')).toMatch(/does not deny/);
+  });
+
+  it('reports L5 drift and match against state.json hashes', async () => {
+    const fixture = makeFixture();
+    writeCouncilAgent(fixture.project, VALID_AGENT);
+    const state = emptyState();
+    state.installs[AGENT_ID] = {
+      [COUNCIL_ID]: {
+        installedAt: '2026-01-01T00:00:00.000Z',
+        contentHashes: { [`${COUNCIL_ID}.md`]: sha256Text('different') },
+      },
+    };
+    expect((await doctorForAgent(fixture, { state })).level5Drift).toBe('drift');
+
+    const matching = emptyState();
+    matching.installs[AGENT_ID] = {
+      [COUNCIL_ID]: {
+        installedAt: '2026-01-01T00:00:00.000Z',
+        contentHashes: { [`${COUNCIL_ID}.md`]: sha256Text(VALID_AGENT) },
+      },
+    };
+    expect((await doctorForAgent(fixture, { state: matching })).level5Drift).toBe('match');
+  });
+
+  it('reports n/a for an adapter without native subagent support', async () => {
+    const fixture = makeFixture();
+    const report = await doctorForAgent(fixture, { agentId: 'codex' });
+    expect(report.level1ConfigExists).toBe(true);
+    expect(report.level5Drift).toBe('n/a');
+    expect(report.detail.join('\n')).toMatch(/no native subagent files/);
+  });
+});
+
 const MCP_ID = 'context7';
 
 /** A tools/list as a server would return it: unknown[] on purpose (not typed). */

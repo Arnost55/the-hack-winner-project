@@ -477,6 +477,7 @@ describe('readInstalled', () => {
     expect(await claudeAdapter.readInstalled(projectCtx)).toEqual({
       skills: [],
       mcpServers: [],
+      subagents: [],
     });
     writeFileSync(join(projectRoot, '.mcp.json'), '{ broken');
     expect((await claudeAdapter.readInstalled(projectCtx)).mcpServers).toEqual([]);

@@ -1,5 +1,5 @@
 import { checkbox, confirm, input, select } from '@inquirer/prompts';
-import type { McpEntry, SkillEntry } from '../catalog/schema.js';
+import type { AgentEntry, McpEntry, SkillEntry } from '../catalog/schema.js';
 import { DEFAULT_PRESET_ID, type Preset } from '../catalog/presets.js';
 import type { Scope } from '../adapters/types.js';
 
@@ -192,6 +192,53 @@ export async function askMcpServers(
   );
 }
 
-export async function askConfirm(message: string): Promise<boolean> {
-  return catchCancel(confirm({ message, default: false }));
+export async function askConfirm(message: string, defaultValue = false): Promise<boolean> {
+  return catchCancel(confirm({ message, default: defaultValue }));
+}
+
+/**
+ * Single fast toggle for workspace bootstrap (git init, .gitignore, AGENTS.md,
+ * CLAUDE.md). Defaults ON when the folder is not already a git repo.
+ */
+export async function askBootstrap(inExistingRepo: boolean): Promise<boolean> {
+  return catchCancel(
+    confirm({
+      message: 'Bootstrap workspace (git init, .gitignore, AGENTS.md + CLAUDE.md)?',
+      default: !inExistingRepo,
+    }),
+  );
+}
+
+function agentDescription(a: AgentEntry): string {
+  return `${a.author} · ${a.modelProfile}`;
+}
+
+/**
+ * Multi-select subagent picker over the catalog's `agents`. Subagents are
+ * separate from target coding agents (`askAgents`), so this never touches
+ * that selection.
+ */
+export async function askSubagents(
+  catalogAgents: AgentEntry[],
+  installedIds: Set<string>,
+): Promise<string[]> {
+  if (catalogAgents.length === 0) return [];
+  return catchCancel(
+    checkbox({
+      message: 'Select subagents:',
+      choices: catalogAgents.map((a) => ({
+        name: `${a.name} (${a.id})`,
+        value: a.id,
+        description: agentDescription(a),
+        checked: installedIds.has(a.id),
+      })),
+      pageSize: 15,
+      loop: false,
+    }),
+  );
+}
+
+/** Free-text prompt (e.g. an optional model slug); blank is always valid. */
+export async function askInput(message: string): Promise<string> {
+  return catchCancel(input({ message }));
 }

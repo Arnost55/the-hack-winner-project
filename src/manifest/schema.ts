@@ -3,9 +3,16 @@ import { z } from 'zod';
 export const ManifestSchema = z.object({
   schemaVersion: z.literal(1),
   scope: z.enum(['project', 'user']),
+  /** Target coding agents (adapter ids such as claude-code, opencode). */
   agents: z.array(z.string()),
   skills: z.array(z.string()),
   mcpServers: z.array(z.string()),
+  /**
+   * Installed subagent ids (catalog `agents`, e.g. council-niche-hunter).
+   * Separate from `agents`, which names the target coding agents. Defaulted so
+   * manifests written before subagents existed still parse.
+   */
+  subagents: z.array(z.string()).default([]),
   /** Legacy single-preset field: still readable, no longer written. */
   preset: z.string().optional(),
   /** Selected preset ids (a hackathon preset may be combined with a stack preset). */
@@ -14,7 +21,7 @@ export const ManifestSchema = z.object({
 });
 
 export const LockEntrySchema = z.object({
-  kind: z.enum(['skill', 'mcp']),
+  kind: z.enum(['skill', 'mcp', 'agent']),
   revision: z.string().optional(),
   local: z.boolean().optional(),
   /**
