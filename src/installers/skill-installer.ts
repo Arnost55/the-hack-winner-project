@@ -56,6 +56,61 @@ function assertWithinLimits(files: FetchedFile[], byteLengthOf: (f: FetchedFile)
   }
 }
 
+/** GitHub token from the environment, if any (never logged, only sent as a header). */
+function githubToken(): string | undefined {
+  const token = process.env['GITHUB_TOKEN'] ?? process.env['GH_TOKEN'];
+  const trimmed = token?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Turn a failed contents response into an actionable error. Unauthenticated
+ * GitHub API access is limited to 60 requests/hour, which a single skill walk
+ * can exhaust, so a bare 403 is almost always rate limiting rather than a
+ * missing repository.
+ */
+async function describeContentsFailure(
+  res: Response,
+  repo: string,
+  apiPath: string,
+  revision: string,
+): Promise<string> {
+  const base = `GitHub contents request failed (${res.status}) for ${repo}/${apiPath}@${revision}`;
+  let message = '';
+  try {
+    const body: unknown = await res.json();
+    if (body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string') {
+      message = (body as { message: string }).message;
+    }
+  } catch {
+    // Non-JSON body: the status alone is reported.
+  }
+  const remaining = res.headers.get('x-ratelimit-remaining');
+  const reset = res.headers.get('x-ratelimit-reset');
+  const authed = githubToken() !== undefined;
+
+  if (res.status === 401) {
+    return `${base}: token rejected; check GITHUB_TOKEN/GH_TOKEN.`;
+  }
+  if (res.status === 403 && remaining === '0') {
+    const when = reset ? ` until ${new Date(Number(reset) * 1000).toISOString()}` : '';
+    const hint = authed
+      ? 'the token is rate limited'
+      : 'set GITHUB_TOKEN or GH_TOKEN to raise the limit';
+    return `${base}: GitHub API rate limit exceeded${when}; ${hint}.`;
+  }
+  if (res.status === 403) {
+    const hint = authed
+      ? 'the token may lack access to this repository'
+      : 'this is usually the unauthenticated rate limit; set GITHUB_TOKEN or GH_TOKEN';
+    return `${base}: ${message || 'forbidden'}; ${hint}.`;
+  }
+  if (res.status === 404) {
+    return `${base}: not found (check the repository, path and pinned revision).`;
+  }
+  return message ? `${base}: ${message}` : base;
+}
+
 async function fetchContentsJson(
   fetchImpl: FetchImpl,
   repo: string,
@@ -63,11 +118,15 @@ async function fetchContentsJson(
   revision: string,
 ): Promise<unknown> {
   const url = `https://api.github.com/repos/${repo}/contents/${apiPath}?ref=${encodeURIComponent(revision)}`;
-  const res = await fetchImpl(url, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'hackkit' },
-  });
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'hackkit',
+  };
+  const token = githubToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetchImpl(url, { headers });
   if (!res.ok) {
-    throw new Error(`GitHub contents request failed (${res.status}) for ${repo}/${apiPath}@${revision}`);
+    throw new Error(await describeContentsFailure(res, repo, apiPath, revision));
   }
   return res.json();
 }

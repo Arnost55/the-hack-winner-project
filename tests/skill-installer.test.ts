@@ -76,6 +76,63 @@ describe('fetchGitHubSkillFiles', () => {
     const fetchImpl = (async () => new Response('boom', { status: 500 })) as typeof fetch;
     await expect(fetchGitHubSkillFiles(githubSkill(), fetchImpl)).rejects.toThrow(/500/);
   });
+
+  it('pins the revision in the ?ref= query and sends no Authorization without a token', async () => {
+    const entry = githubSkill();
+    const revision = entry.upstream.kind === 'github' ? entry.upstream.revision : '';
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), headers: init?.headers as Record<string, string> });
+      return jsonResponse([{ name: 'SKILL.md', path: 'skills/frontend-design/SKILL.md', type: 'file', content: b64(VALID_SKILL_MD), encoding: 'base64' }]);
+    }) as typeof fetch;
+
+    const prev = process.env['GITHUB_TOKEN'];
+    const prevGh = process.env['GH_TOKEN'];
+    delete process.env['GITHUB_TOKEN'];
+    delete process.env['GH_TOKEN'];
+    try {
+      await fetchGitHubSkillFiles(entry, fetchImpl);
+    } finally {
+      if (prev !== undefined) process.env['GITHUB_TOKEN'] = prev;
+      if (prevGh !== undefined) process.env['GH_TOKEN'] = prevGh;
+    }
+
+    expect(seen[0]!.url).toBe(
+      `https://api.github.com/repos/anthropics/skills/contents/skills/frontend-design?ref=${revision}`,
+    );
+    expect(seen[0]!.headers['Authorization']).toBeUndefined();
+    expect(seen[0]!.headers['User-Agent']).toBe('hackkit');
+  });
+
+  it('sends the token as a Bearer Authorization header when GITHUB_TOKEN is set', async () => {
+    const seen: Array<Record<string, string>> = [];
+    const fetchImpl = (async (_input: string | URL, init?: RequestInit) => {
+      seen.push(init?.headers as Record<string, string>);
+      return jsonResponse([{ name: 'SKILL.md', path: 'skills/frontend-design/SKILL.md', type: 'file', content: b64(VALID_SKILL_MD), encoding: 'base64' }]);
+    }) as typeof fetch;
+
+    const prev = process.env['GITHUB_TOKEN'];
+    process.env['GITHUB_TOKEN'] = 'test-token-123';
+    try {
+      await fetchGitHubSkillFiles(githubSkill(), fetchImpl);
+    } finally {
+      if (prev === undefined) delete process.env['GITHUB_TOKEN'];
+      else process.env['GITHUB_TOKEN'] = prev;
+    }
+
+    expect(seen[0]!['Authorization']).toBe('Bearer test-token-123');
+  });
+
+  it('explains a 403 rate limit with a token hint instead of a bare status', async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json', 'x-ratelimit-remaining': '0' },
+      })) as typeof fetch;
+    await expect(fetchGitHubSkillFiles(githubSkill(), fetchImpl)).rejects.toThrow(
+      /rate limit exceeded.*GITHUB_TOKEN/,
+    );
+  });
 });
 
 describe('validateSkillFiles', () => {
