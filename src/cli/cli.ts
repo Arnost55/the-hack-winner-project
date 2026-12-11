@@ -507,6 +507,14 @@ async function fetchLocalAgentFiles(entry: AgentEntry): Promise<Array<{ relative
     throw new Error(`Subagent "${entry.id}" has no local upstream; remote agent fetch is not implemented yet.`);
   }
   const rootAbs = join(findPackageRoot(), ...entry.upstream.path.split('/'));
+  const rootStat = await lstat(rootAbs).catch(() => undefined);
+  if (!rootStat) {
+    throw new Error(
+      `Subagent "${entry.id}" is missing its bundled files at ${rootAbs}; reinstall hackkit-cli.`,
+    );
+  }
+  if (rootStat.isSymbolicLink()) throw new Error(`Refusing symlinked subagent root: ${rootAbs}`);
+  if (!rootStat.isDirectory()) throw new Error(`Local subagent path is not a directory: ${rootAbs}`);
   const out: Array<{ relativePath: string; content: string }> = [];
   async function walk(dirAbs: string, relPrefix: string): Promise<void> {
     const names = (await readdir(dirAbs)).sort();
