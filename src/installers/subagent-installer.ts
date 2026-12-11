@@ -151,6 +151,7 @@ export function planSubagentInstall(
   def: AgentDefinition,
   body: string,
   opts: SubagentCompilerOptions = {},
+  overlay?: ReadonlyMap<string, string>,
 ): PlanAction[] {
   if (subagentSupportOf(adapter) !== 'native') {
     return [
@@ -167,7 +168,7 @@ export function planSubagentInstall(
     );
   }
   const content = serializeSubagentFor(adapter, def, body, opts);
-  return planAgentInstall.call(adapter, ctx, entry, [{ relativePath: `${entry.id}.md`, content }]);
+  return planAgentInstall.call(adapter, ctx, entry, [{ relativePath: `${entry.id}.md`, content }], overlay);
 }
 
 export function planSubagentRemove(

@@ -4,3 +4,4 @@
 - Keeps diffs minimal and on-scope: read the relevant code before editing, make the smallest correct change, and avoid unrelated refactors, drive-by formatting, or renaming things that were not asked about. Confidence: 0.85
 - Insists on explicit credit/attribution whenever third-party code, skills, or content is integrated: preserve upstream origin metadata, cite author and pinned source revision, and carry the upstream license text rather than implying it was relicensed. Confidence: 0.65
 - Wants work delegated to subagents: give each independent unit a self-contained brief, run independent tasks in parallel, keep the main context lean by having subagents report findings and diffs, and act as integrator/reviewer rather than sole implementer. Confidence: 0.8
+- Wants tests to be deterministic and independent of ambient shell/env state (e.g. clearing/mocking GITHUB_TOKEN so assertions don't depend on what the developer's shell happens to have set). Confidence: 0.7

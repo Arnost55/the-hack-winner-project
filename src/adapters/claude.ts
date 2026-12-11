@@ -329,15 +329,19 @@ export const claudeAdapter: AgentAdapter = {
     ];
   },
 
-  planAgentInstall(ctx, entry, files) {
+  planAgentInstall(ctx, entry, files, overlay) {
     const baseDir = agentsDirFor(ctx);
     return files.map((file) => {
       const path = join(baseDir, file.relativePath);
+      // Overlay-aware read (same contract as planMcpInstall): a target already
+      // carrying a pending write must base from the pending content, not the
+      // stale on-disk file.
+      const existing = overlay?.has(path) ? overlay.get(path)! : readTextIfExists(path);
       return {
         type: 'write-file',
         path,
         content: file.content,
-        baseHash: baseHashOf(readTextIfExists(path)),
+        baseHash: baseHashOf(existing),
         description: `Install subagent "${entry.id}": ${file.relativePath}`,
       } satisfies PlanAction;
     });

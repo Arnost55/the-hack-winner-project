@@ -64,6 +64,7 @@ Running with no subcommand defaults to `init`.
 |--------------|----------------------------------------------------------------|---------------|
 | `init` (default) | Interactive setup; writes `hackkit.json`/`hackkit.lock.json` | `--scope`, `--agents`, `--preset`, `--skills`, `--subagents`, `--mcp`, `--bootstrap`/`--no-bootstrap`, `--council-model`, `--dry-run`, `--yes` |
 | `add`        | Add skills/subagents/MCP servers to an existing setup          | `--skills`, `--subagents`, `--mcp`, `--agents`, `--scope`, `--dry-run`, `--yes` |
+| `install`    | Hydrate this machine from an existing `hackkit.json`/`hackkit.lock.json` (clone/new container) | `--bootstrap`/`--no-bootstrap`, `--council-model`, `--scope`, `--agents`, `--dry-run`, `--yes` |
 | `list`       | Show catalog entries and what is installed/managed             | `--agents`, `--scope` |
 | `doctor`     | Report health levels L1–L6 for installed skills/subagents/MCP  | `--live`, `--record`, `--token-budget`, `--timeout`, `--agents`, `--scope` |
 | `update`     | Re-apply the manifest/lockfile (reproducible reinstall)        | `--scope`, `--dry-run`, `--yes` |
@@ -190,6 +191,35 @@ for the council agents (never a credential).
 The manifest/lockfile contain **no secrets** and are the reproducibility
 contract: clone, run `update`, get the same skill revisions on every machine.
 State stays local because it records machine-specific install times and drift.
+
+## Migration: cloning onto a new machine
+
+When you clone a repo (or start a new container/machine) that already has
+`hackkit.json` and/or `hackkit.lock.json` committed, run `hackkit install` to
+rehydrate local agent configs and the machine-local `~/.hackkit/state.json`:
+
+```sh
+npx hackkit-cli install   # reads hackkit.json + hackkit.lock.json in the project
+npx hackkit-cli doctor    # verify each entry is present and drift-free
+```
+
+- It reads the project's `hackkit.json` first, falling back to a user-scope
+  `~/.hackkit/hackkit.json` when no project manifest exists.
+- Remote skills are fetched at the **pinned commit SHA from
+  `hackkit.lock.json`** — never silently re-resolved to an unpinned/latest
+  version — and the resulting content hashes + pinned revision are recorded
+  into `~/.hackkit/state.json` so `doctor` L5 drift and `remove` work
+  immediately on the new machine.
+- Writes go through the same **plan → preview → confirm** engine as `init`:
+  `--dry-run` previews nothing-to-write, backups land in
+  `~/.hackkit/backups/`, writes are atomic, and stale-plan checks still apply.
+- It never runs background global installs and never stores/prints secrets.
+- The shareable `hackkit.json`/`hackkit.lock.json` are left untouched — their
+  pinned revisions and `installedAt` stay authoritative. `--bootstrap` will
+  also write `git init`/`.gitignore`/`AGENTS.md`/`CLAUDE.md` for the workspace.
+- If neither manifest nor lockfile exists, `install` fails with a clear
+  `CliError` pointing you to run `init`/`add` first.
+- The same hint is written into the managed `AGENTS.md` block after `init`.
 
 ## `doctor`: what the levels mean
 

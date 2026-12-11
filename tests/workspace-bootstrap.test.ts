@@ -195,6 +195,7 @@ describe('composeAgentsMd', () => {
         '- Subagents: idea-critic',
         '- MCP servers: context7',
         '- Ideas: see IDEA.md; run the idea-council workflow to generate and critique hackathon ideas.',
+        '- On a new machine: run `npx hackkit-cli install` to hydrate this setup, then `npx hackkit-cli doctor` to verify.',
         MARKDOWN_END,
         '',
       ].join('\n'),

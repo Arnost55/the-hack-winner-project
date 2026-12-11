@@ -316,4 +316,109 @@ describe('hackkit CLI', () => {
     expect(res.stdout).not.toContain('\x1b[');
     expect(res.stderr).not.toContain('\x1b[');
   }, 60000);
+
+  it('re-running init preserves the lockfile installedAt (not a fresh install)', () => {
+    const { home, proj, result } = setupInstalled();
+    expect(result.status).toBe(0);
+    const firstLock = JSON.parse(readFileSync(join(proj, 'hackkit.lock.json'), 'utf8')) as {
+      installedAt: string;
+    };
+    const rerun = runCli(
+      [
+        'init',
+        '--scope',
+        'project',
+        '--agents',
+        'claude-code,codex',
+        '--skills',
+        'scope-to-demo',
+        '--mcp',
+        'playwright,context7',
+        '--yes',
+      ],
+      home,
+      proj,
+    );
+    expect(rerun.status).toBe(0);
+    const secondLock = JSON.parse(readFileSync(join(proj, 'hackkit.lock.json'), 'utf8')) as {
+      installedAt: string;
+    };
+    expect(secondLock.installedAt).toBe(firstLock.installedAt);
+  }, 60000);
+
+  it('install hydrates agent files + state.json on a fresh machine from manifest+lock', () => {
+    // Machine A sets the setup up; "clone" copies the shareable files to a fresh
+    // machine with a brand-new home and project (no state.json, no agent dirs).
+    const source = setupInstalled();
+    expect(source.result.status).toBe(0);
+    const { proj: freshProj } = makeHomeProj();
+    const home = makeTemp('hackkit-fresh-home-');
+    writeFileSync(join(freshProj, 'hackkit.json'), readFileSync(join(source.proj, 'hackkit.json')), 'utf8');
+    writeFileSync(
+      join(freshProj, 'hackkit.lock.json'),
+      readFileSync(join(source.proj, 'hackkit.lock.json')),
+      'utf8',
+    );
+
+    const res = runCli(['install', '--scope', 'project', '--yes'], home, freshProj);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Installed');
+    // Agent configs are hydrated.
+    expect(existsSync(join(freshProj, '.claude', 'skills', 'scope-to-demo', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(freshProj, '.agents', 'skills', 'scope-to-demo', 'SKILL.md'))).toBe(true);
+    const mcpJson = JSON.parse(readFileSync(join(freshProj, '.mcp.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(mcpJson.mcpServers['context7']).toBeDefined();
+    // Machine-local state now records content hashes so doctor L5 / remove work.
+    const state = JSON.parse(readFileSync(join(home, '.hackkit', 'state.json'), 'utf8')) as {
+      installs: Record<string, Record<string, { contentHashes?: Record<string, string> }>>;
+    };
+    const skillState = state.installs['claude-code']?.['scope-to-demo'];
+    expect(skillState).toBeDefined();
+    expect(skillState?.contentHashes?.['SKILL.md']).toMatch(/^[0-9a-f]{64}$/);
+    // The shareable files are left untouched.
+    expect(readFileSync(join(freshProj, 'hackkit.lock.json'), 'utf8')).toBe(
+      readFileSync(join(source.proj, 'hackkit.lock.json'), 'utf8'),
+    );
+  }, 60000);
+
+  it('install --dry-run previews and writes nothing', () => {
+    const source = setupInstalled();
+    expect(source.result.status).toBe(0);
+    const { proj: freshProj } = makeHomeProj();
+    const home = makeTemp('hackkit-dry-home-');
+    writeFileSync(join(freshProj, 'hackkit.json'), readFileSync(join(source.proj, 'hackkit.json')), 'utf8');
+    writeFileSync(
+      join(freshProj, 'hackkit.lock.json'),
+      readFileSync(join(source.proj, 'hackkit.lock.json')),
+      'utf8',
+    );
+
+    const res = runCli(['install', '--scope', 'project', '--dry-run', '--yes'], home, freshProj);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Dry run: no files were written.');
+    expect(existsSync(join(freshProj, '.claude'))).toBe(false);
+    expect(existsSync(join(home, '.hackkit', 'state.json'))).toBe(false);
+  }, 60000);
+
+  it('install fails with a clear CliError when no manifest/lock file exists', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(['install', '--scope', 'project', '--yes'], home, proj);
+    expect(res.status).not.toBe(0);
+    expect(`${res.stdout}\n${res.stderr}`).toMatch(/no hackkit\.json/i);
+    expect(`${res.stdout}\n${res.stderr}`).toContain('install');
+  }, 60000);
+
+  it('init shows preset Notes in the plan preview', () => {
+    const { home, proj } = makeHomeProj();
+    const res = runCli(
+      ['init', '--scope', 'project', '--agents', 'claude-code', '--preset', 'hackathon-core', '--yes'],
+      home,
+      proj,
+    );
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Notes:');
+    expect(res.stdout).toContain('Suggestion only');
+  }, 60000);
 });

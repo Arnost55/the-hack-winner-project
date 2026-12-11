@@ -74,11 +74,19 @@ export interface AgentAdapter {
   subagentSupport?: SubagentSupport;
   /** Directory native subagent files are written into, when supported. */
   agentsDir?(ctx: InstallContext): string;
-  /** Pure planning: write already-compiled subagent files under agentsDir(ctx). */
+  /**
+   * Pure planning: write already-compiled subagent files under agentsDir(ctx).
+   * `overlay` optionally carries pending (not yet written) file contents by
+   * absolute path, with the same contract as planMcpInstall: when a target path
+   * is present in the overlay, pre-fill its baseHash from the overlay content
+   * instead of stale on-disk content. It is optional; an absent overlay behaves
+   * exactly like `undefined` today.
+   */
   planAgentInstall?(
     ctx: InstallContext,
     entry: AgentEntry,
     files: { relativePath: string; content: string }[],
+    overlay?: ReadonlyMap<string, string>,
   ): PlanAction[];
   planRemoveAgent?(ctx: InstallContext, agentId: string): PlanAction[];
 }

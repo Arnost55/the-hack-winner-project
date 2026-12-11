@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOG } from '../catalog/catalog.js';
-import { PRESETS, findMcpConflicts, resolvePresetIds } from '../catalog/presets.js';
+import { PRESETS, findMcpConflicts, resolvePresetIds, type Preset } from '../catalog/presets.js';
 import { ADAPTERS, getAdapter, AGENT_IDS } from '../adapters/registry.js';
 import type { InstallContext, Scope } from '../adapters/types.js';
 import { parseAgentDefinition, type AgentDefinition } from '../agents/definition.js';
@@ -360,6 +360,18 @@ function printPlan(plan: Plan, sel: Selection, homeDir: string, projectRoot: str
   out.push(bold(`Plan — scope: ${sel.scope}, agents: ${sel.agents.join(', ') || '(none)'}`));
   if (sel.presets && sel.presets.length > 0) {
     out.push(`Presets: ${sel.presets.join(', ')}`);
+    const notes: string[] = [];
+    for (const id of sel.presets) {
+      const preset: Preset | undefined = PRESETS[id];
+      if (!preset) continue;
+      for (const note of preset.notes) {
+        if (note.trim() !== '' && !notes.includes(note)) notes.push(note);
+      }
+    }
+    if (notes.length > 0) {
+      out.push('Notes:');
+      for (const note of notes) out.push(`  ${note}`);
+    }
   }
   const writes = plan.actions.filter((a) => a.type === 'write-file');
   const deletes = plan.actions.filter((a) => a.type === 'delete-dir' || a.type === 'delete-file');
@@ -461,11 +473,20 @@ export function checkFetchedSkillFiles(
   return [];
 }
 
-async function fetchSkillFiles(entryId: string): Promise<Array<{ relativePath: string; content: string }>> {
+async function fetchSkillFiles(
+  entryId: string,
+  revisionOverride?: string,
+): Promise<Array<{ relativePath: string; content: string }>> {
   const entry = CATALOG.skills.find((s) => s.id === entryId)!;
   const files =
     entry.upstream.kind === 'github'
-      ? await fetchGitHubSkillFiles(entry, fetch)
+      ? await fetchGitHubSkillFiles(
+          entry,
+          fetch,
+          revisionOverride !== undefined
+            ? { ...entry.upstream, revision: revisionOverride }
+            : undefined,
+        )
       : await fetchLocalSkillFiles(entry, findPackageRoot());
   for (const warning of checkFetchedSkillFiles(entry, files)) printWarn(warning);
   return files;
@@ -540,7 +561,11 @@ interface BuildOutcome {
   fetchedSubagents: Map<string, FetchedSubagent>;
 }
 
-async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext>): Promise<BuildOutcome> {
+async function buildInstallPlan(
+  sel: Selection,
+  ctxs: Map<string, InstallContext>,
+  revisionOverrides?: ReadonlyMap<string, string>,
+): Promise<BuildOutcome> {
   const actions: PlanAction[] = [];
   const warnings: string[] = [];
   const overlay = new Map<string, string>();
@@ -550,12 +575,8 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
 
   for (const skillId of sel.skillIds) {
     const entry = CATALOG.skills.find((s) => s.id === skillId)!;
-    const files = await fetchSkillFiles(skillId);
+    const files = await fetchSkillFiles(skillId, revisionOverrides?.get(skillId));
     fetchedSkills.set(skillId, files);
-    for (const [, ctx] of ctxs) {
-      const adapter = getAdapter(ctxsKey(ctxs, ctx));
-      void adapter;
-    }
     for (const [agentId, ctx] of ctxs) {
       const adapter = getAdapter(agentId)!;
       actions.push(...adapter.planSkillInstall(ctx, entry, files));
@@ -600,6 +621,7 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
         fetched.definition,
         fetched.body,
         sel.councilModel !== undefined ? { modelSlug: sel.councilModel } : {},
+        overlay,
       );
       for (const action of planned) {
         if (action.type === 'write-file') {
@@ -615,22 +637,11 @@ async function buildInstallPlan(sel: Selection, ctxs: Map<string, InstallContext
       }
     }
   }
-  const { apply, warnings: warnActions } = splitPlan({
-    actions: [...actions, ...pendingWrites.values()],
-    warnings,
-  });
-  void apply;
-  void warnActions;
   return {
     plan: { actions: [...actions, ...pendingWrites.values()], warnings },
     fetchedSkills: fetchedSkills,
     fetchedSubagents,
   };
-}
-
-function ctxsKey(ctxs: Map<string, InstallContext>, ctx: InstallContext): string {
-  for (const [k, v] of ctxs) if (v === ctx) return k;
-  return '';
 }
 
 async function writeManifestAndLock(args: {
@@ -690,7 +701,14 @@ async function writeManifestAndLock(args: {
         ? { kind: 'agent', revision: entry.upstream.revision }
         : { kind: 'agent', local: true };
   }
-  const lock: LockData = { schemaVersion: 1, entries, installedAt: now };
+  // Preserve the original installedAt across incremental runs: re-running init
+  // or add is not a fresh install, so the lockfile's timestamp stays stable
+  // unless this is the very first write.
+  const lock: LockData = {
+    schemaVersion: 1,
+    entries,
+    installedAt: existingLock?.installedAt ?? now,
+  };
 
   await atomicWrite(join(dir, MANIFEST_FILENAME), serializeManifest(manifest));
   await atomicWrite(join(dir, LOCK_FILENAME), serializeLock(lock));
@@ -1138,6 +1156,178 @@ async function runInstall(opts: SharedOpts, mode: 'init' | 'add'): Promise<void>
       printOk(
         '  - OpenCode is not installed. Install it yourself, then sign in for free models: https://opencode.ai/docs/ (we never run a global installer for you).',
       );
+    }
+  }
+}
+
+/**
+ * `hackkit install`: hydrate a machine from an existing shareable setup
+ * (`hackkit.json` + optionally `hackkit.lock.json`). When someone clones a repo
+ * or moves to a new container, the manifest/lockfile are already there; this
+ * replays the selections through the same plan/preview engine, honoring the
+ * pinned revisions in the lockfile (no silent re-resolution of unpinned
+ * versions) and records content hashes + revisions into the machine-local
+ * `~/.hackkit/state.json` so `doctor` L5 drift and `remove` work immediately.
+ *
+ * The shareable manifest/lockfile are NOT rewritten: their pinned revisions and
+ * installedAt are authoritative and must survive a migration untouched.
+ */
+async function runInstallFromExisting(opts: SharedOpts): Promise<void> {
+  const homeDir = resolveHome(opts);
+  const projectRoot = resolveProjectRoot(opts);
+  const interactive = isInteractive(opts);
+
+  const loaded = await loadManifestAndLock(homeDir, projectRoot);
+  if (!loaded.manifest) {
+    throw new CliError(
+      loaded.lock
+        ? 'No hackkit.json found to install from (a hackkit.lock.json exists without its manifest). Run `hackkit-cli init` or commit your hackkit.json, then re-run install.'
+        : 'No hackkit.json or hackkit.lock.json found to install from. Run `hackkit-cli init` (or `add`) first, then re-run install on this machine.',
+      2,
+    );
+  }
+  const { manifest, lock, dir } = loaded;
+
+  if (opts.scope !== undefined && opts.scope !== 'project' && opts.scope !== 'user') {
+    throw new CliError(`Invalid scope "${opts.scope}". Valid scopes: project, user.`, 2);
+  }
+  const scope: Scope = opts.scope !== undefined ? opts.scope : manifest.scope;
+
+  // Flag overrides take precedence; otherwise the manifest/lockfile is the source of truth.
+  const agents =
+    opts.agents !== undefined
+      ? parseCsv(opts.agents)
+      : manifest.agents.length > 0
+        ? [...manifest.agents]
+        : [...AGENT_IDS];
+  const skillIds = opts.skills !== undefined ? parseCsv(opts.skills) : [...manifest.skills];
+  const mcpIds = opts.mcp !== undefined ? parseCsv(opts.mcp) : [...manifest.mcpServers];
+  const subagentIds =
+    opts.subagents !== undefined ? parseCsv(opts.subagents) : [...manifest.subagents];
+  const presets: string[] | undefined =
+    opts.preset !== undefined ? parseCsv(opts.preset) : manifest.presets;
+
+  const sel: Selection = {
+    scope,
+    agents,
+    skillIds,
+    mcpIds,
+    subagentIds: [...new Set(subagentIds)],
+    presets: presets && presets.length > 0 ? presets : undefined,
+    ...(opts.councilModel !== undefined ? { councilModel: opts.councilModel } : {}),
+  };
+
+  validateAgentsUnknown(sel.agents);
+  if (sel.agents.length === 0) {
+    throw new CliError(`No agents selected. Valid agents: ${AGENT_IDS.join(', ')}.`, 2);
+  }
+  validateCatalogIds('skill', sel.skillIds);
+  validateCatalogIds('mcp', sel.mcpIds);
+  validateCatalogIds('agent', sel.subagentIds ?? []);
+
+  const conflicts = findMcpConflicts(sel.mcpIds);
+  for (const c of conflicts) {
+    printWarn(c.reason);
+    const index = sel.mcpIds.indexOf(c.dropped);
+    if (index !== -1) sel.mcpIds.splice(index, 1);
+  }
+  const roadmap = sel.mcpIds.filter((id) => {
+    const e = CATALOG.mcpServers.find((m) => m.id === id);
+    return e?.install.kind === 'roadmap';
+  });
+  if (roadmap.length > 0) {
+    const e = CATALOG.mcpServers.find((m) => m.id === roadmap[0])!;
+    const reason = e.install.kind === 'roadmap' ? e.install.reason : '';
+    throw new CliError(
+      `MCP server(s) not installable yet: ${roadmap.join(', ')} (${reason}). Remove them from the selection.`,
+      2,
+    );
+  }
+
+  // Honor the pinned commit SHAs recorded in the lockfile instead of silently
+  // re-resolving the catalog's (possibly newer) revision for a cloned machine.
+  const revisionOverrides = new Map<string, string>();
+  for (const [id, entry] of Object.entries(lock?.entries ?? {})) {
+    if (entry.kind === 'skill' && entry.revision) revisionOverrides.set(id, entry.revision);
+  }
+
+  const ctxs = new Map<string, InstallContext>();
+  for (const agentId of sel.agents) {
+    ctxs.set(agentId, { homeDir, projectRoot, scope: sel.scope });
+  }
+
+  const detection = detectWorkspace(projectRoot);
+  let doBootstrap = false;
+  if (sel.scope === 'project') {
+    if (opts.bootstrap !== undefined) doBootstrap = opts.bootstrap;
+    else if (interactive && dir === projectRoot) doBootstrap = await askBootstrap(detection.hasGit);
+    else if (opts.yes) doBootstrap = true;
+    else doBootstrap = false;
+  }
+
+  const { plan, fetchedSkills, fetchedSubagents } = await buildInstallPlan(
+    sel,
+    ctxs,
+    revisionOverrides,
+  );
+  const bootstrapActions = doBootstrap
+    ? await planBootstrap(
+        { projectRoot, hasGit: detection.hasGit },
+        {
+          stacks: detection.stacks,
+          skillIds: sel.skillIds,
+          subagentIds: sel.subagentIds ?? [],
+          mcpIds: sel.mcpIds,
+        },
+      )
+    : [];
+  const fullPlan: Plan = {
+    actions: [...bootstrapActions, ...plan.actions],
+    warnings: plan.warnings,
+  };
+  const { apply } = splitPlan(fullPlan);
+
+  printPlan(fullPlan, sel, homeDir, projectRoot);
+
+  const consent = await enforceConsent(opts, interactive);
+  if (consent.dryRun) return;
+
+  const backupDir = backupDirFor(homeDir);
+  await mkdir(homeDir, { recursive: true });
+  await mkdir(projectRoot, { recursive: true });
+  await applyPlan(apply, { backupDir, cwd: projectRoot });
+  await mkdir(backupDir, { recursive: true });
+
+  // Record content hashes + pinned revision into machine-local state only; the
+  // shareable manifest/lockfile are left untouched (their pins stay authoritative).
+  const skillRevisions = new Map<string, string>();
+  for (const skillId of sel.skillIds) {
+    const entry = CATALOG.skills.find((s) => s.id === skillId)!;
+    skillRevisions.set(skillId, revisionOverrides.get(skillId) ?? (entry.upstream.kind === 'github' ? entry.upstream.revision : ''));
+  }
+  await updateStateAfterInstall({
+    homeDir,
+    agents: sel.agents,
+    skillIds: sel.skillIds,
+    mcpIds: sel.mcpIds,
+    subagentIds: sel.subagentIds,
+    fetchedSkills,
+    fetchedSubagents,
+    skillRevisions,
+  });
+
+  printOk(
+    green(
+      `Installed ${sel.skillIds.length} skill(s), ${sel.subagentIds?.length ?? 0} subagent(s) and ${sel.mcpIds.length} MCP server(s) for ${sel.agents.join(', ')} on this machine.`,
+    ),
+  );
+  printOk(`Backups: ${backupDir}`);
+  printOk('Next steps: run `hackkit-cli doctor` to verify configuration.');
+  const mcpById = new Map(CATALOG.mcpServers.map((m) => [m.id, m]));
+  for (const mcpId of sel.mcpIds) {
+    const m = mcpById.get(mcpId);
+    if (m && m.auth.method !== 'none') {
+      printOk(`  - ${m.id}: ${m.auth.guidance} Configuring does not complete authentication.`);
     }
   }
 }
@@ -1744,6 +1934,18 @@ export function buildProgram(): Command {
     await runInstall(mergedOpts(program, add), 'add');
   });
   program.addCommand(add);
+
+  const install = new Command('install').description(
+    'Hydrate this machine from an existing hackkit.json/hackkit.lock.json (clone or new container)',
+  );
+  addSharedOptions(install)
+    .option('--bootstrap', 'bootstrap the workspace (git init, .gitignore, AGENTS.md, CLAUDE.md)')
+    .option('--no-bootstrap', 'skip workspace bootstrap')
+    .option('--council-model <slug>', 'OpenCode model slug for Idea Council subagents (never a credential)')
+    .action(async () => {
+      await runInstallFromExisting(mergedOpts(program, install));
+    });
+  program.addCommand(install);
 
   const list = new Command('list').description('List catalog entries and installed markers');
   addSharedOptions(list)

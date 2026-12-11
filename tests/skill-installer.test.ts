@@ -104,6 +104,26 @@ describe('fetchGitHubSkillFiles', () => {
     expect(seen[0]!.headers['User-Agent']).toBe('hackkit');
   });
 
+  it('uses an override pinned revision (e.g. from hackkit.lock.json) as the ?ref=', async () => {
+    const entry = githubSkill();
+    const seenUris: string[] = [];
+    const fetchImpl = (async (input: string | URL) => {
+      seenUris.push(String(input));
+      return jsonResponse([
+        { name: 'SKILL.md', path: 'skills/frontend-design/SKILL.md', type: 'file', content: b64(VALID_SKILL_MD), encoding: 'base64' },
+      ]);
+    }) as typeof fetch;
+
+    const pin = 'a'.repeat(40);
+    await fetchGitHubSkillFiles(entry, fetchImpl, {
+      kind: 'github',
+      repo: entry.upstream.kind === 'github' ? entry.upstream.repo : 'x',
+      revision: pin,
+      path: entry.upstream.kind === 'github' ? entry.upstream.path : 'x',
+    });
+    expect(seenUris[0]).toContain(`?ref=${pin}`);
+  });
+
   it('sends the token as a Bearer Authorization header when GITHUB_TOKEN is set', async () => {
     const seen: Array<Record<string, string>> = [];
     const fetchImpl = (async (_input: string | URL, init?: RequestInit) => {
@@ -129,9 +149,20 @@ describe('fetchGitHubSkillFiles', () => {
         status: 403,
         headers: { 'content-type': 'application/json', 'x-ratelimit-remaining': '0' },
       })) as typeof fetch;
-    await expect(fetchGitHubSkillFiles(githubSkill(), fetchImpl)).rejects.toThrow(
-      /rate limit exceeded.*GITHUB_TOKEN/,
-    );
+    // Must be deterministic, not dependent on ambient shell env: clear the
+    // token so the hint is the unauthenticated "set GITHUB_TOKEN" one.
+    const prev = process.env['GITHUB_TOKEN'];
+    const prevGh = process.env['GH_TOKEN'];
+    delete process.env['GITHUB_TOKEN'];
+    delete process.env['GH_TOKEN'];
+    try {
+      await expect(fetchGitHubSkillFiles(githubSkill(), fetchImpl)).rejects.toThrow(
+        /rate limit exceeded.*GITHUB_TOKEN/,
+      );
+    } finally {
+      if (prev !== undefined) process.env['GITHUB_TOKEN'] = prev;
+      if (prevGh !== undefined) process.env['GH_TOKEN'] = prevGh;
+    }
   });
 });
 

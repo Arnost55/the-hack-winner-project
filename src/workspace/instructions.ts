@@ -53,6 +53,9 @@ function agentsBlock(data: AgentsMdData): string[] {
     `- Subagents: ${commaList(data.subagentIds)}`,
     `- MCP servers: ${commaList(data.mcpIds)}`,
     '- Ideas: see IDEA.md; run the idea-council workflow to generate and critique hackathon ideas.',
+    // Migration hint for a cloned workspace or a fresh machine/container:
+    // replay this setup from the shareable hackkit.json/hackkit.lock.json.
+    '- On a new machine: run `npx hackkit-cli install` to hydrate this setup, then `npx hackkit-cli doctor` to verify.',
     MARKDOWN_END,
   ];
 }

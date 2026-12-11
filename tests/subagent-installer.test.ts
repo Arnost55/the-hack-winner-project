@@ -1,10 +1,14 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { sha256Text } from '../src/planner/plan.js';
 import { parseAgentDefinition, type AgentDefinition } from '../src/agents/definition.js';
 import type { AgentEntry } from '../src/catalog/schema.js';
 import type { AgentAdapter, InstallContext } from '../src/adapters/types.js';
 import type { PlanAction } from '../src/planner/plan.js';
+import { opencodeAdapter } from '../src/adapters/opencode.js';
 import {
   planSubagentInstall,
   planSubagentRemove,
@@ -290,6 +294,41 @@ describe('planSubagentRemove', () => {
     expect(message).toContain('Subagent "council-niche-hunter"');
     expect(message).toContain('Codex');
     expect(message).toContain('nothing to remove');
+  });
+});
+
+describe('planSubagentInstall overlay', () => {
+  const work = mkdtempSync(join(tmpdir(), 'hackkit-subagent-overlay-'));
+
+  afterAll(() => {
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  const overlayCtx: InstallContext = { homeDir: join(work, 'home'), projectRoot: work, scope: 'project' };
+
+  it('bases the write on the overlay content when the target path is pending', () => {
+    const target = join(work, '.opencode', 'agents', 'council-niche-hunter.md');
+    const diskContent = '# stale on-disk\n';
+    mkdirSync(join(work, '.opencode', 'agents'), { recursive: true });
+    writeFileSync(target, diskContent, 'utf8');
+
+    const def = sampleDefinition();
+    const content = serializeOpenCodeSubagent(def, SAMPLE_BODY);
+    const overlay = new Map<string, string>();
+    overlay.set(target, content);
+
+    // With the overlay present, baseHash reflects the pending content, not disk.
+    const [overlaid] = writeFileActions(
+      planSubagentInstall(opencodeAdapter, overlayCtx, SAMPLE_ENTRY, def, SAMPLE_BODY, {}, overlay),
+    );
+    expect(overlaid?.path).toBe(target);
+    expect(overlaid?.baseHash).toBe(sha256Text(content));
+
+    // Without an overlay, baseHash reflects the on-disk file as today.
+    const [plain] = writeFileActions(
+      planSubagentInstall(opencodeAdapter, overlayCtx, SAMPLE_ENTRY, def, SAMPLE_BODY),
+    );
+    expect(plain?.baseHash).toBe(sha256Text(diskContent));
   });
 });
 
