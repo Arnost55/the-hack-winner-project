@@ -9,9 +9,8 @@ name: Publish
 #   Environment name: npm-publish   (optional, but required to match the
 #     `environment:` below; configure required reviewers on that GitHub
 #     environment so publishes need an approval)
-#   Allowed actions: npm publish (or stage-only, then change the last step to
-#   `npm stage publish` and approve the staged version afterwards)
 # Docs: https://docs.npmjs.com/trusted-publishers
+
 on:
   push:
     tags:
@@ -65,4 +64,12 @@ jobs:
 
       - name: Publish to npm
         # Provenance attestations are generated automatically with trusted publishing.
-        run: npm publish
+        run: |
+          for attempt in 1 2 3; do
+            if npm publish; then
+              exit 0
+            fi
+            echo "npm publish attempt $attempt failed; retrying..." >&2
+            sleep $((attempt * 5))
+          done
+          exit 1
