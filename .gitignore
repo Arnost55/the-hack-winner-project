@@ -5,3 +5,4 @@ coverage/
 .hackkit*
 .hackkit/
 hackkit*
+.gitignore
